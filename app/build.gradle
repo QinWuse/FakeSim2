@@ -15,11 +15,12 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.qinwuse.fakesim2"
+        // LSPosed 官方仓库要求 applicationId 为 io.github.<GitHub用户名>.* 前缀
+        applicationId "io.github.qinwuse.fakesim2"
         minSdk 29
         targetSdk 35
-        versionCode 7
-        versionName "0.4.2"
+        versionCode 8
+        versionName "0.4.3"
     }
 
     compileOptions {

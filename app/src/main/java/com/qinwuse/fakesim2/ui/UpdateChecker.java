@@ -169,7 +169,20 @@ public final class UpdateChecker {
         }
     }
 
-    /** latest 是否比 current 新。支持 0.4.1 / v0.4.1 形式，按数字段比较。 */
+    /**
+     * 展示用版本号：兼容 LSPosed 仓库的规范 tag（{@code <versionCode>-<versionName>}，如 {@code 8-0.4.3}）
+     * 与普通的 v0.4.3 / 0.4.3。
+     */
+    public static String displayVersion(String tag) {
+        if (tag == null) return "";
+        String s = tag.trim();
+        Matcher m = Pattern.compile("^\\d+-(.+)$").matcher(s);
+        if (m.matches()) s = m.group(1);
+        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
+        return s;
+    }
+
+    /** latest 是否比 current 新。支持 {@code 8-0.4.3} / {@code v0.4.3} / {@code 0.4.3} 形式，按数字段比较。 */
     public static boolean isNewer(String latest, String current) {
         int[] a = parse(latest);
         int[] b = parse(current);
@@ -188,6 +201,9 @@ public final class UpdateChecker {
     private static int[] parse(String v) {
         if (v == null) return null;
         String s = v.trim();
+        // LSPosed 官方仓库规范的 tag：<versionCode>-<versionName>，例如 8-0.4.3
+        Matcher vm = Pattern.compile("^\\d+-(.+)$").matcher(s);
+        if (vm.matches()) s = vm.group(1);
         if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
         // 只取主版本号部分，忽略 -beta / -rc 等后缀
         int dash = s.indexOf('-');

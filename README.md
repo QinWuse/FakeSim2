@@ -4,7 +4,7 @@
 
 ![Android](https://img.shields.io/badge/Android-17%20%2F%20HyperOS%204-3482FF)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-0.4.1-blue)
+![Version](https://img.shields.io/badge/version-0.4.3-blue)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)
 
 ![效果预览](docs/screenshot.jpg)
@@ -141,7 +141,8 @@
 
 1. **准备环境**：解锁 Bootloader，刷入 KernelSU 或 Magisk，安装适配当前 Android 版本的 Zygisk Next 与 LSPosed。
 2. **安装 APK**：从本仓库 Releases 下载 `FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
-3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，通常会自动勾选）。
+   - 自 0.4.3 起 `applicationId` 为 `io.github.qinwuse.fakesim2`（LSPosed 官方仓库命名空间要求）；若曾安装 0.4.2 及更早版本，请先卸载旧包再安装，原配置需重新设置。
+3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（system，旧版显示为 android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，启用后会自动勾选推荐作用域）。
 4. **重启手机**：框架层 hook 在 `system_server` 中加载，首次启用需重启（仅重启 SystemUI 只对 SystemUI 部分生效）。
 5. **连接随身 WiFi**：手机连接随身 WiFi 的 WiFi 热点，按[连接你的随身 WiFi](#连接你的随身-wifi)完成检测。
 6. **开始桥接**：打开「随身 WiFi 信号映射」应用 → 点击 **开始桥接** → 状态栏出现第二组信号，并随随身 WiFi 信号格数变化。
@@ -185,7 +186,7 @@
 桥接服务每轮将结果写入两处（模块优先读取第一处）：
 
 1. `/sdcard/Download/fake_sim2.json`（公共下载目录，模块进程可读）
-2. `/storage/emulated/0/Android/data/com.qinwuse.fakesim2/files/fake_sim2.json`（应用私有目录）
+2. `/storage/emulated/0/Android/data/io.github.qinwuse.fakesim2/files/fake_sim2.json`（应用私有目录）
 
 也可手动将 `fake_sim2.json` 放入 `/sdcard/Download/` 覆盖桥接结果（桥接运行期间会被覆盖）。
 

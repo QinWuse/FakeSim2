@@ -849,13 +849,14 @@ public class MainActivity extends Activity {
                     toast("检查更新失败，请检查网络");
                     return;
                 }
+                String shown = UpdateChecker.displayVersion(r.tag);
                 if (UpdateChecker.isNewer(r.tag, versionName)) {
                     updateLine.setTextColor(cAccent);
-                    updateLine.setText("发现新版本 " + r.tag + "（当前 " + versionName + "）");
+                    updateLine.setText("发现新版本 " + shown + "（当前 " + versionName + "）");
                     showUpdateDialog(r);
                 } else {
                     updateLine.setTextColor(GREEN);
-                    updateLine.setText("已是最新版本（当前 " + versionName + "，GitHub 最新 " + r.tag + "）");
+                    updateLine.setText("已是最新版本（当前 " + versionName + "，GitHub 最新 " + shown + "）");
                     toast("已是最新版本");
                 }
             });
@@ -864,9 +865,10 @@ public class MainActivity extends Activity {
 
     private void showUpdateDialog(UpdateChecker.Result r) {
         String target = (r.apkUrl != null && !r.apkUrl.isEmpty()) ? r.apkUrl : r.pageUrl;
+        String shown = UpdateChecker.displayVersion(r.tag);
         new AlertDialog.Builder(this)
-                .setTitle("发现新版本 " + r.tag)
-                .setMessage("当前版本：" + versionName + "\n最新版本：" + r.tag + "\n\n是否前往 GitHub Release 下载更新？")
+                .setTitle("发现新版本 " + shown)
+                .setMessage("当前版本：" + versionName + "\n最新版本：" + shown + "\n\n是否前往 GitHub Release 下载更新？")
                 .setPositiveButton("去下载", (d, w) -> {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));

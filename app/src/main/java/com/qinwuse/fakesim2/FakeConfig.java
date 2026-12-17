@@ -56,6 +56,7 @@ public final class FakeConfig {
             // 调试用配置请放到 /sdcard/Download/fake_sim2.json
             "/sdcard/Download/fake_sim2.json",
             "/storage/emulated/0/Download/fake_sim2.json",
+            "/storage/emulated/0/Android/data/io.github.qinwuse.fakesim2/files/fake_sim2.json",
             "/storage/emulated/0/Android/data/com.qinwuse.fakesim2/files/fake_sim2.json"
     };
 

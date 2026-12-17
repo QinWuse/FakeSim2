@@ -61,12 +61,13 @@ public class MainActivity extends Activity {
 
     private SignalBarsView barsView;
     private TextView heroCarrier, heroSub, heroPill, heroNet;
-    private TextView statusLine, rawLine, pathLine;
+    private TextView statusLine, rawLine, pathLine, detectLine, detectBtn;
     private TextView bridgeBtn;
     private EditText urlInput;
     private TextView autoGwBtn;
     private final java.util.Map<String, TextView> carrierChips = new java.util.HashMap<>();
     private final java.util.Map<Long, TextView> intervalChips = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> protoChips = new java.util.HashMap<>();
     private Switch swEnabled, swFollowWifi, swHideOffline, swAutoStart;
     private LinearLayout customPanel;
     private EditText etCustomName, etCustomShort, etCustomMcc, etCustomMnc;
@@ -146,14 +147,14 @@ public class MainActivity extends Activity {
 
         // ---- 标题 ----
         TextView title = new TextView(this);
-        title.setText("U30 Pro 信号映射");
+        title.setText("随身 WiFi 信号映射");
         title.setTextColor(cText);
         title.setTextSize(28f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("把中兴 U30 Pro 的网络信号显示成手机卡2 · HyperOS 4 / LSPosed");
+        subtitle.setText("把随身 WiFi（中兴 U30 Pro、华为等）的网络信号显示成手机卡2 · HyperOS 4 / LSPosed");
         subtitle.setTextColor(cSub);
         subtitle.setTextSize(13f);
         subtitle.setPadding(0, dp(6), 0, dp(18));
@@ -240,7 +241,7 @@ public class MainActivity extends Activity {
         ct.setTextSize(15f);
         carrierBox.addView(ct);
         TextView cs = new TextView(this);
-        cs.setText("U30 Pro 换卡时，桥接会根据接口自动切换；也可手动指定");
+        cs.setText("随身 WiFi 换卡时，桥接会根据接口自动切换；也可手动指定");
         cs.setTextColor(cSub);
         cs.setTextSize(12f);
         cs.setPadding(0, dp(3), 0, dp(10));
@@ -295,15 +296,40 @@ public class MainActivity extends Activity {
         root.addView(c1);
 
         // ---- 连接设置卡片 ----
-        addSection(root, "U30 Pro 连接");
+        addSection(root, "随身 WiFi 连接");
         LinearLayout c2 = card();
 
-        swFollowWifi = addSwitchRow(c2, "跟随 WiFi / U30 Pro 状态", "未连 WiFi 或 U30 Pro 不可达时，卡2 立即显示无服务", true, null);
+        swFollowWifi = addSwitchRow(c2, "跟随 WiFi / 设备状态", "未连 WiFi 或随身 WiFi 不可达时，卡2 立即显示无服务", true, null);
         swFollowWifi.setOnCheckedChangeListener((b, c) -> sp.edit().putBoolean(SignalBridgeService.KEY_FOLLOW_WIFI, c).apply());
         addDivider(c2);
 
-        swHideOffline = addSwitchRow(c2, "断连时隐藏卡2（像未插卡）", "断开 WiFi 或 U30 Pro 不可达时直接去掉第二组信号，不显示无服务", true, null);
+        swHideOffline = addSwitchRow(c2, "断连时隐藏卡2（像未插卡）", "断开 WiFi 或随身 WiFi 不可达时直接去掉第二组信号，不显示无服务", true, null);
         swHideOffline.setOnCheckedChangeListener((b, c) -> setHideWhenOffline(c));
+        addDivider(c2);
+
+        // 设备协议
+        LinearLayout protoBox = new LinearLayout(this);
+        protoBox.setOrientation(LinearLayout.VERTICAL);
+        protoBox.setPadding(dp(16), dp(14), dp(16), dp(12));
+        TextView pt = new TextView(this);
+        pt.setText("设备类型 / 接口协议");
+        pt.setTextColor(cText);
+        pt.setTextSize(15f);
+        protoBox.addView(pt);
+        TextView ps = new TextView(this);
+        ps.setText("默认自动识别；识别不到时可手动指定（华为设备需免登录固件才可直读）");
+        ps.setTextColor(cSub);
+        ps.setTextSize(12f);
+        ps.setPadding(0, dp(3), 0, dp(10));
+        protoBox.addView(ps);
+        LinearLayout protoRow = new LinearLayout(this);
+        protoRow.setOrientation(LinearLayout.HORIZONTAL);
+        addProtoChip(protoRow, "自动识别", MifiClient.PROTO_AUTO);
+        addProtoChip(protoRow, "中兴 goform", MifiClient.PROTO_ZTE);
+        addProtoChip(protoRow, "华为 HiLink", MifiClient.PROTO_HUAWEI);
+        addProtoChip(protoRow, "通用接口", MifiClient.PROTO_GENERIC);
+        protoBox.addView(protoRow);
+        c2.addView(protoBox);
         addDivider(c2);
 
         // 轮询间隔
@@ -330,22 +356,23 @@ public class MainActivity extends Activity {
         urlBox.setOrientation(LinearLayout.VERTICAL);
         urlBox.setPadding(dp(16), dp(14), dp(16), dp(14));
         TextView ut = new TextView(this);
-        ut.setText("U30 Pro 地址");
+        ut.setText("设备地址 / 接口 URL");
         ut.setTextColor(cText);
         ut.setTextSize(15f);
         urlBox.addView(ut);
         TextView us = new TextView(this);
-        us.setText("留空自动识别当前 WiFi 网关（默认 192.168.0.1）");
+        us.setText("手机先连上随身 WiFi 的热点。留空自动探测当前网关与常见管理地址（192.168.0.1 / 192.168.8.1 / 192.168.1.1 等）；也可填 IP 或完整 URL");
         us.setTextColor(cSub);
         us.setTextSize(12f);
         us.setPadding(0, dp(3), 0, dp(8));
+        us.setLineSpacing(dp(2), 1f);
         urlBox.addView(us);
 
         urlInput = new EditText(this);
         urlInput.setTextColor(cText);
         urlInput.setHintTextColor(cSub);
         urlInput.setTextSize(13f);
-        urlInput.setHint("http://192.168.0.1/goform/…");
+        urlInput.setHint("留空自动识别，或填 192.168.8.1 / http://…");
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         urlInput.setSingleLine(true);
         urlInput.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -353,22 +380,47 @@ public class MainActivity extends Activity {
         urlInput.setText(sp.getString(SignalBridgeService.KEY_URL, ""));
         urlBox.addView(urlInput);
 
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(10), 0, 0);
+
         autoGwBtn = new TextView(this);
         autoGwBtn.setText("填入当前网关");
         autoGwBtn.setTextColor(cAccent);
         autoGwBtn.setTextSize(13f);
         autoGwBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        autoGwBtn.setPadding(0, dp(10), 0, 0);
+        autoGwBtn.setPadding(0, dp(6), dp(18), dp(6));
+        autoGwBtn.setClickable(true);
         autoGwBtn.setOnClickListener(v -> {
             String gw = NetUtil.gatewayIp(this);
             if (gw == null) {
                 toast("当前未获取到网关，请确认已连接 WiFi");
             } else {
-                urlInput.setText(ZteClient.urlForHost(gw));
-                toast("已填入网关 " + gw);
+                urlInput.setText(gw);
+                toast("已填入当前网关 " + gw);
             }
         });
-        urlBox.addView(autoGwBtn);
+        btnRow.addView(autoGwBtn);
+
+        detectBtn = new TextView(this);
+        detectBtn.setText("检测设备");
+        detectBtn.setTextColor(cAccent);
+        detectBtn.setTextSize(13f);
+        detectBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        detectBtn.setPadding(0, dp(6), 0, dp(6));
+        detectBtn.setClickable(true);
+        detectBtn.setOnClickListener(v -> startDetect());
+        btnRow.addView(detectBtn);
+        urlBox.addView(btnRow);
+
+        detectLine = new TextView(this);
+        detectLine.setTextColor(cSub);
+        detectLine.setTextSize(12f);
+        detectLine.setPadding(0, dp(4), 0, 0);
+        detectLine.setLineSpacing(dp(2), 1f);
+        detectLine.setVisibility(View.GONE);
+        urlBox.addView(detectLine);
+
         c2.addView(urlBox);
         addDivider(c2);
 
@@ -578,6 +630,62 @@ public class MainActivity extends Activity {
         row.addView(chip);
     }
 
+    private void addProtoChip(LinearLayout row, String label, String key) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextSize(11.5f);
+        chip.setSingleLine(true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(1), dp(8), dp(1), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = dp(5);
+        chip.setLayoutParams(lp);
+        chip.setOnClickListener(v -> {
+            sp.edit().putString(SignalBridgeService.KEY_PROTOCOL, key).apply();
+            refresh();
+        });
+        protoChips.put(key, chip);
+        row.addView(chip);
+    }
+
+    /** 检测设备：在工作线程里探测当前网关/常见管理地址/所填 URL，结果写回 detectLine。 */
+    private void startDetect() {
+        if (detectBtn == null) return;
+        final String target = urlInput.getText().toString().trim();
+        final String proto = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO);
+        final String gw = NetUtil.gatewayIp(this);
+        detectBtn.setEnabled(false);
+        detectLine.setVisibility(View.VISIBLE);
+        detectLine.setText("正在检测…（依次探测当前网关与常见管理地址，最多十几秒）");
+        new Thread(() -> {
+            MifiClient.Sample res;
+            try {
+                res = MifiClient.probe(target, proto, gw);
+            } catch (Throwable t) {
+                res = null;
+            }
+            final MifiClient.Sample r = res;
+            ui.post(() -> {
+                if (isFinishing()) return;
+                detectBtn.setEnabled(true);
+                if (r != null && r.ok) {
+                    String msg = "检测成功：" + MifiClient.labelOf(r.protocol) + " @ " + r.host
+                            + " · " + (r.providerName != null ? r.providerName : "运营商未知")
+                            + " · " + r.level + "/4 格"
+                            + (r.rsrp != 0 ? " · RSRP " + r.rsrp + " dBm" : "")
+                            + (r.networkType != null ? " · " + r.networkType : "");
+                    detectLine.setText(msg);
+                    toast("检测成功，可开始桥接");
+                } else {
+                    String raw = r == null ? "检测异常" : r.raw;
+                    detectLine.setText("未检测到可用设备：" + raw
+                            + "\n请确认手机已连上随身 WiFi 热点；仍不行可把设备后台地址或接口 URL 填到上方，并手动选择协议。");
+                    toast("未检测到设备");
+                }
+            });
+        }, "FakeSim2Detect").start();
+    }
+
     private EditText miniInput(String hint, float weight) {
         EditText e = new EditText(this);
         e.setHint(hint);
@@ -746,6 +854,7 @@ public class MainActivity extends Activity {
                 + "|" + sp.getBoolean(SignalBridgeService.KEY_HIDE_OFFLINE, true)
                 + "|" + cfg.hideWhenOffline
                 + "|" + sp.getBoolean(SignalBridgeService.KEY_AUTO_START, false)
+                + "|" + sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO)
                 + "|" + sp.getLong(SignalBridgeService.KEY_INTERVAL, SignalBridgeService.DEFAULT_INTERVAL_MS)
                 + "|" + NetUtil.isWifiConnected(this) + "|" + NetUtil.gatewayIp(this);
         if (sig.equals(lastSig)) return;
@@ -790,6 +899,10 @@ public class MainActivity extends Activity {
         long curInterval = sp.getLong(SignalBridgeService.KEY_INTERVAL, SignalBridgeService.DEFAULT_INTERVAL_MS);
         for (java.util.Map.Entry<Long, TextView> e : intervalChips.entrySet()) {
             styleChip(e.getValue(), e.getKey() == curInterval);
+        }
+        String curProto = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO);
+        for (java.util.Map.Entry<String, TextView> e : protoChips.entrySet()) {
+            styleChip(e.getValue(), e.getKey().equals(curProto));
         }
 
         // 主按钮

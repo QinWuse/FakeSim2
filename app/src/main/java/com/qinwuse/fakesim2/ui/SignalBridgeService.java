@@ -23,14 +23,16 @@ import com.qinwuse.fakesim2.FakeConfig;
 import java.io.File;
 
 /**
- * 前台服务：轮询中兴 U30 Pro 的 goform 接口，把信号格/运营商/制式写进 fake_sim2.json。
+ * 前台服务：轮询随身 WiFi（中兴 U30 Pro 等）的管理接口，把信号格/运营商/制式写进 fake_sim2.json。
  *
  * 泛用性设计：
- *  - 地址默认自动取当前 WiFi 网关（U30 Pro 默认 192.168.0.1），也可在界面里手填；
+ *  - 协议支持：自动识别 / 中兴 goform / 华为 HiLink / 通用接口 URL（见 MifiClient）；
+ *  - 地址默认自动取当前 WiFi 网关，失败时探测常见管理地址（192.168.0.1 / 192.168.8.1 / 192.168.1.1 等），
+ *    也可在界面里手填 IP 或完整 URL；
  *  - 轮询间隔可配（默认 2 秒，可选 1/2/5 秒）；
- *  - 开启"跟随 WiFi 状态"后：手机不在 WiFi 上、或连的不是 U30 Pro（接口不通）时，
- *    立即把假卡置为 online=false（状态栏显示无服务/0 格），重新连上自动恢复；
- *  - U30 Pro 换了别的卡：接口能识别运营商时自动切换（移动/联通/电信/广电），ICCID/IMSI 同步更新。
+ *  - 开启"跟随 WiFi 状态"后：手机不在 WiFi 上、或连的不是随身 WiFi（接口不通）时，
+ *    立即把假卡置为断连状态（按开关决定隐藏或显示无服务），重新连上自动恢复；
+ *  - 随身 WiFi 换了别的卡：接口能识别运营商时自动切换（移动/联通/电信/广电，或按返回名称建自定义）。
  */
 public class SignalBridgeService extends Service {
 
@@ -41,6 +43,7 @@ public class SignalBridgeService extends Service {
 
     public static final String PREFS = "bridge_prefs";
     public static final String KEY_URL = "url";
+    public static final String KEY_PROTOCOL = "protocol";
     public static final String KEY_INTERVAL = "interval_ms";
     public static final String KEY_FOLLOW_WIFI = "follow_wifi";
     public static final String KEY_AUTO_START = "auto_start";
@@ -51,6 +54,7 @@ public class SignalBridgeService extends Service {
     /** 给界面显示最近一次轮询结果（同进程） */
     public static volatile String lastStatus = "尚未轮询";
     public static volatile String lastRaw = "";
+    public static volatile String lastDevice = "";
     public static volatile boolean lastOk = false;
     public static volatile long lastTime = 0L;
     public static volatile boolean running = false;
@@ -91,8 +95,8 @@ public class SignalBridgeService extends Service {
         super.onCreate();
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "U30 Pro 信号桥接", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("保持 U30 Pro 信号与卡2显示同步");
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "随身 WiFi 信号桥接", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("保持随身 WiFi 信号与卡2显示同步");
             nm.createNotificationChannel(ch);
         }
         outFile = new File(getExternalFilesDir(null), "fake_sim2.json");
@@ -104,7 +108,7 @@ public class SignalBridgeService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_URL)) {
             urlOverride = intent.getStringExtra(EXTRA_URL);
         }
-        startForeground(NOTIFICATION_ID, buildNotification("正在连接 U30 Pro…"),
+        startForeground(NOTIFICATION_ID, buildNotification("正在连接随身 WiFi…"),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         handler.removeCallbacks(pollTask);
         handler.post(pollTask);
@@ -130,14 +134,12 @@ public class SignalBridgeService extends Service {
         // 界面开关：断连时隐藏卡2（默认开）
         cfg.hideWhenOffline = sp.getBoolean(KEY_HIDE_OFFLINE, cfg.hideWhenOffline);
 
-        String url = urlOverride;
-        boolean autoMode = false;
-        if (url == null || url.trim().isEmpty()) url = sp.getString(KEY_URL, "");
-        if (url == null || url.trim().isEmpty()) {
-            autoMode = true;
-            String gw = NetUtil.gatewayIp(this);
-            url = ZteClient.urlForHost(gw != null ? gw : ZteClient.DEFAULT_HOST);
-        }
+        String target = urlOverride;
+        if (target == null || target.trim().isEmpty()) target = sp.getString(KEY_URL, "");
+        if (target == null) target = "";
+        target = target.trim();
+        String protocol = sp.getString(KEY_PROTOCOL, MifiClient.PROTO_AUTO);
+        if (protocol == null || protocol.trim().isEmpty()) protocol = MifiClient.PROTO_AUTO;
         urlOverride = null;
 
         String text;
@@ -146,30 +148,30 @@ public class SignalBridgeService extends Service {
             cfg.online = false;
             cfg.signalLevel = 0;
             lastOk = false;
+            lastDevice = "";
             lastStatus = cfg.hideWhenOffline ? "未连接 WiFi → 卡2 已隐藏（像未插卡）" : "未连接 WiFi → 卡2 显示无服务";
             text = cfg.carrierName + (cfg.hideWhenOffline ? " · 已隐藏（未连 WiFi）" : " · 无服务（未连 WiFi）");
         } else {
-            ZteClient.Sample s = ZteClient.poll(url);
-            // 自动模式：当前 WiFi 网关不一定就是 U30 Pro（例如经过路由器），失败时回退到 192.168.0.1
-            if (autoMode && !s.ok && !url.equals(ZteClient.urlForHost(ZteClient.DEFAULT_HOST))) {
-                ZteClient.Sample s2 = ZteClient.poll(ZteClient.urlForHost(ZteClient.DEFAULT_HOST));
-                if (s2.ok) s = s2;
-            }
+            String gw = NetUtil.gatewayIp(this);
+            MifiClient.Sample s = MifiClient.poll(target, protocol, gw);
             lastRaw = s.raw;
             if (!s.ok) {
                 cfg.online = false;
                 cfg.signalLevel = 0;
                 lastOk = false;
+                lastDevice = "";
                 lastStatus = cfg.hideWhenOffline
-                        ? "U30 Pro 不可达 → 卡2 已隐藏（像未插卡）（" + s.raw + "）"
-                        : "U30 Pro 不可达 → 卡2 显示无服务（" + s.raw + "）";
-                text = cfg.carrierName + (cfg.hideWhenOffline ? " · 已隐藏（U30 Pro 不可达）" : " · 无服务（U30 Pro 不可达）");
+                        ? "随身 WiFi 不可达 → 卡2 已隐藏（像未插卡）（" + s.raw + "）"
+                        : "随身 WiFi 不可达 → 卡2 显示无服务（" + s.raw + "）";
+                text = cfg.carrierName + (cfg.hideWhenOffline ? " · 已隐藏（设备不可达）" : " · 无服务（设备不可达）");
             } else {
                 cfg.online = true;
                 cfg.signalLevel = s.level;
+                String dev = MifiClient.labelOf(s.protocol) + " @ " + (s.host == null ? "" : s.host);
+                lastDevice = dev;
                 boolean carrierChanged = false;
                 if (s.carrierKey != null) {
-                    // 四大运营商预设：U30 Pro 换卡时自动切换
+                    // 四大运营商预设：设备换卡时自动切换
                     if (!s.carrierKey.equals(cfg.carrierKey)) {
                         carrierChanged = cfg.applyCarrier(s.carrierKey);
                     }
@@ -182,13 +184,14 @@ public class SignalBridgeService extends Service {
                 }
                 if (s.iccid != null) cfg.iccId = s.iccid;
                 if (s.imsi != null) cfg.imsi = s.imsi;
-                String nt = ZteClient.mapNetworkType(s.networkType);
+                String nt = MifiClient.mapNetworkType(s.networkType);
                 if (nt != null) cfg.networkType = nt;
                 lastOk = true;
                 lastStatus = "在线：" + cfg.carrierName + " " + cfg.signalLevel + "/4 格"
                         + (s.rsrp != 0 ? "  RSRP " + s.rsrp + " dBm" : "")
                         + (s.networkType != null ? "  " + s.networkType : "")
-                        + (carrierChanged ? "  （已随 U30 Pro 换卡自动切换）" : "");
+                        + "  [" + dev + "]"
+                        + (carrierChanged ? "  （已随换卡自动切换）" : "");
                 text = cfg.carrierName + " · " + cfg.signalLevel + "/4 格" + (s.networkType != null ? " · " + s.networkType : "");
             }
         }
@@ -269,7 +272,7 @@ public class SignalBridgeService extends Service {
 
     private Notification buildNotification(String text) {
         return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("U30 Pro 信号桥接中")
+                .setContentTitle("随身 WiFi 信号桥接中")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setOngoing(true)

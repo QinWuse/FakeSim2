@@ -21,7 +21,7 @@
 
         <!-- LSPosed / Xposed 模块声明 -->
         <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="把中兴 U30 Pro 的网络信号映射成手机上的卡2（仅状态栏与系统 API 显示层，不提供真实通话/短信/数据）" />
+        <meta-data android:name="xposeddescription" android:value="把随身 WiFi（中兴 U30 Pro 等）的网络信号映射成手机上的卡2（仅状态栏与系统 API 显示层，不提供真实通话/短信/数据）" />
         <meta-data android:name="xposedminversion" android:value="93" />
         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
 

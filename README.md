@@ -1,21 +1,21 @@
-# U30Pro-FakeSim2
+# 随身 WiFi 信号映射（U30Pro-FakeSim2）
 
-将中兴 U30 Pro 随身 WiFi 的移动网络信号映射为手机状态栏第二组信号（卡 2）的 LSPosed 模块，面向 HyperOS 4 / Android 17。
+将随身 WiFi（插卡版 MiFi / 随身路由器）的移动网络信号映射为手机状态栏第二组信号（卡 2）的 LSPosed 模块，面向 HyperOS 4 / Android 17。最初为中兴 U30 Pro 开发，现已支持中兴 goform、华为 HiLink 以及通用 HTTP 接口等多种协议，理论上适用于大多数原厂固件的随身 WiFi。
 
 ![Android](https://img.shields.io/badge/Android-17%20%2F%20HyperOS%204-3482FF)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-0.3.1-blue)
+![Version](https://img.shields.io/badge/version-0.4.0-blue)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)
 
 ![效果预览](docs/screenshot.jpg)
 
-手机仅插入一张真实 SIM 卡，连接 U30 Pro 的 WiFi 后，状态栏会额外显示一组信号（5G 标识、信号格数、运营商名称），与卡槽 2 插卡时的显示一致。第二组信号的格数、运营商与在线状态随 U30 Pro 实时变化；U30 Pro 更换 SIM 卡后，手机端显示的运营商同步切换。
+手机仅插入一张真实 SIM 卡，连接随身 WiFi 的热点后，状态栏会额外显示一组信号（5G 标识、信号格数、运营商名称），与卡槽 2 插卡时的显示一致。第二组信号的格数、运营商与在线状态随随身 WiFi 实时变化；随身 WiFi 更换 SIM 卡后，手机端显示的运营商同步切换。
 
 ## 说明
 
 - 本项目仅伪造显示层与系统 API 返回值，包括状态栏图标、`SubscriptionManager`、`TelephonyManager`、`ServiceState`、`SignalStrength`、`TelephonyCallback` 等。
 - 不提供真实通话、短信或蜂窝数据，也无法通过需要真实 SIM 鉴权的校验（SIM 鉴权在基带与运营商核心网完成，WiFi/USB 仅提供 IP 层连接）。
-- 实际网络出口仍为 WiFi / USB 共享，即 U30 Pro。
+- 实际网络出口仍为 WiFi / USB 共享，即你的随身 WiFi。
 - 本项目仅供学习、研究与个人设备使用，请遵守当地法律法规及运营商条款。
 
 ---
@@ -41,17 +41,26 @@
 | --- | --- |
 | 状态栏第二组信号 | 在真实 SIM 卡之外显示第二组信号格（5G/4G、信号柱、运营商），采用 HyperOS 4 双卡样式 |
 | 系统 API 层伪造 | 假订阅（默认 `subId=100`、槽位 1）出现在订阅列表、`TelephonyManager` 查询结果与 `TelephonyCallback` 回调中，系统组件与第三方应用读取到的均为双卡状态 |
-| 跟随 U30 Pro 信号 | 前台服务按 1 / 2 / 5 秒（默认 2 秒）轮询 U30 Pro 原厂 Web 接口，将 RSRP 换算为 0~4 格，并同步网络制式与运营商 |
-| 跟随 WiFi / 在线状态 | 未连接 WiFi 或 U30 Pro 不可达时，可隐藏卡 2（默认，与未插卡一致）或保留卡 2 并显示“无服务”；恢复连接后自动还原 |
-| 运营商预设与自定义 | 内置移动、联通、电信、广电预设，换卡时按接口 `network_provider` 自动切换；境外卡可自定义名称、简称、MCC、MNC，桥接服务也会根据接口返回的名称自动创建自定义项 |
+| 跟随随身 WiFi 信号 | 前台服务按 1 / 2 / 5 秒（默认 2 秒）轮询随身 WiFi 的管理接口，将 RSRP 换算为 0~4 格，并同步网络制式与运营商 |
+| 多设备 / 多协议适配 | 支持中兴 goform、华为 HiLink、通用接口（任意返回 JSON / XML / 文本的 URL）三种协议，自动识别模式会依次探测当前网关与常见管理地址（192.168.0.1 / 192.168.8.1 / 192.168.1.1 等） |
+| 跟随 WiFi / 在线状态 | 未连接 WiFi 或随身 WiFi 不可达时，可隐藏卡 2（默认，与未插卡一致）或保留卡 2 并显示“无服务”；恢复连接后自动还原 |
+| 运营商预设与自定义 | 内置移动、联通、电信、广电预设，换卡时按接口返回自动切换；境外卡可自定义名称、简称、MCC、MNC，桥接服务也会根据接口返回的名称自动创建自定义项 |
 | 即时生效 | 开关状态与配置变更约 1 秒内生效，无需重启 SystemUI 或手机 |
-| 通用性 | 地址留空时自动获取当前 WiFi 网关，失败回退 `192.168.0.1`，也支持手动填写；支持开机自启与电池优化白名单 |
+| 设备检测 | 应用内「检测设备」一键探测并显示命中的协议、地址、运营商、信号格数与 RSRP，方便排查连不上的问题 |
 | HyperOS 风格界面 | 纯 Java 自绘、无 androidx 依赖，跟随系统深浅色；包含大标题、圆角卡片、胶囊开关与实时信号柱预览 |
+
+**支持的设备类型**
+
+| 协议 | 适用设备 | 说明 |
+| --- | --- | --- |
+| 中兴 goform | 中兴 U30 Pro 及多数中兴 / 中兴方案随身 WiFi | 已在 U30 Pro 实机验证 |
+| 华为 HiLink | 华为 E5573 / E8372 / E5885 / 随行 WiFi 等 | 读取 `/api/device/signal`，需固件免登录；需要登录的固件请改用通用接口 |
+| 通用接口 | TP-Link、Netgear、CPE、OpenWrt 等任何可访问的 HTTP 接口 | 填入返回 JSON / XML / 文本的 URL，自动匹配常见字段名（rsrp、signalbar、signal_level、network_type、operator、iccid、imsi、plmn、mcc、mnc 等） |
 
 **不支持的范围**
 
 - 真实通话、短信与蜂窝流量。
-- U30 Pro 运行 OpenWrt 等第三方固件：此类固件不含原厂 `goform` 管理接口，当前版本无法读取信号，需要自行适配 AT / mmcli / ubus 等数据源。
+- 刷了 OpenWrt 等第三方固件且没有原厂管理接口的设备：需要自行在固件侧提供返回信号的 HTTP 接口，再用「通用接口」模式接入。
 - 非 HyperOS / MIUI 系 ROM：模块依赖 HyperOS 的 `miuiLevel` 等字段，其它 ROM 需自行适配。
 
 ---
@@ -63,7 +72,7 @@
 │                                                              │
 │  ┌─────────────────────┐        ┌─────────────────────────┐  │
 │  │  App（桥接前台服务） │        │  LSPosed 模块            │  │
-│  │  每 2s 轮询 U30 Pro  │        │  system_server 进程      │  │
+│  │  每 2s 轮询随身 WiFi  │        │  system_server 进程      │  │
 │  │  RSRP → 信号格       │──写──▶ │  SystemUI 进程           │  │
 │  │  写配置 JSON        │  配置   │  订阅 / Telephony hook   │  │
 │  └─────────┬───────────┘        └───────────┬─────────────┘  │
@@ -77,12 +86,12 @@
              │ WiFi
              ▼
    ┌──────────────────────┐
-   │ 中兴 U30 Pro（随身 WiFi）│
-   │ goform_get_cmd_process │
+   │ 随身 WiFi（中兴/华为等）│
+   │ goform / HiLink / HTTP │
    └──────────────────────┘
 ```
 
-1. **桥接 App**：单个 APK 同时作为普通应用与 LSPosed 模块。应用侧启动前台服务，轮询 U30 Pro 管理接口 `http://<网关>/goform/goform_get_cmd_process`，获取 `Z5g_rsrp`、`signalbar`、`network_type`、`network_provider`、`sim_iccid`、`sim_imsi` 等字段，换算为信号格数与运营商后写入配置文件（应用私有目录与公共下载目录各一份，供被 hook 的进程读取）。
+1. **桥接 App**：单个 APK 同时作为普通应用与 LSPosed 模块。应用侧启动前台服务，按所选协议轮询随身 WiFi 管理接口（以中兴 U30 Pro 为例：`http://<网关>/goform/goform_get_cmd_process`，读取 `Z5g_rsrp`、`signalbar`、`network_type`、`network_provider`、`sim_iccid`、`sim_imsi` 等字段），换算为信号格数与运营商后写入配置文件（应用私有目录与公共下载目录各一份，供被 hook 的进程读取）。自动识别模式下会按「当前 WiFi 网关 → 常见管理地址」逐个探测中兴 / 华为协议，成功后记住该设备，后续直接轮询。
 2. **模块侧**：在 `system_server` 与 `com.android.systemui` 两个进程中 hook 系统接口：
    - `SubscriptionManager` 的 `getActiveSubscriptionInfoList` / `getCompleteActiveSubscriptionInfoList` / `getActiveSubscriptionInfoCount` / `getSlotIndex` 等：在真实订阅之外克隆一张假卡（默认 `subId=100`、槽位 1），并补全 `mAreUiccApplicationsEnabled`、`mMccString` 等 HyperOS 4 读取的字段；
    - `TelephonyManager` 的 `getServiceState` / `getSignalStrength` / `getSimState` / `getSimOperatorName` / `getNetworkOperatorName` / `getDataNetworkType` 等：返回假卡对应的 `ServiceState`（IN_SERVICE、NR）与 `SignalStrength`（同时写入 `mLevel`、`mMiuiLevel`、`mOptimizedLevel`）；
@@ -101,13 +110,27 @@
 | 手机 | 小米 MIX Flip 2（`bixi` / 2505APX7BC） |
 | 系统 | HyperOS OS4.0.5.0.XOHCNXM（Android 17 / SDK 37） |
 | Root | KernelSU v3.3.2 + Zygisk Next + LSPosed v2.2.2（API 102） |
-| U30 Pro | 插卡版，原厂固件，中国移动卡；管理地址 `192.168.0.1` |
+| 随身 WiFi | 中兴 U30 Pro 插卡版，原厂固件，中国移动卡；管理地址 `192.168.0.1` |
 
 **其它设备**
 
-- 理论上适用于 HyperOS 4 及使用 `miuiLevel` 信号字段的 MIUI 系版本，但仅在上述设备验证。不同机型或系统版本的字段名、类名可能不同；若日志出现 `skip ...` / `failed`，需按实际系统补充 hook。
+- 手机端：理论上适用于 HyperOS 4 及使用 `miuiLevel` 信号字段的 MIUI 系版本，但仅在上述设备验证。不同机型或系统版本的字段名、类名可能不同；若日志出现 `skip ...` / `failed`，需按实际系统补充 hook。
+- 随身 WiFi 端：中兴 goform（U30 Pro 实测）、华为 HiLink（免登录固件）、通用接口（任意返回信号的 HTTP 接口）。**除 U30 Pro 外的型号均未实机验证**，识别不到时请按下面的「连接你的随身 WiFi」逐步排查。
 - 最低 `minSdk 29`，建议 Android 15 及以上（以 HyperOS 4 为目标）。
 - 依赖 LSPosed（兼容经典 Xposed API 93+）。
+
+### 连接你的随身 WiFi
+
+新用户按下面顺序操作即可：
+
+1. **连热点**：手机连上随身 WiFi 的 WiFi（不是家里的路由器）。
+2. **保持默认「自动识别」和空地址**：打开「随身 WiFi 信号映射」App → 随身 WiFi 连接 → 点 **检测设备**。应用会先试当前 WiFi 网关，再试 `192.168.0.1`、`192.168.1.1`、`192.168.8.1` 等常见管理地址，自动匹配中兴 goform / 华为 HiLink 协议。
+3. **看检测结果**：显示 `检测成功：中兴 goform @ 192.168.0.1 · 中国移动 · 3/4 格 · RSRP -92 dBm · 5G` 即可点「开始桥接」。
+4. **检测不到时**：
+   - 确认设备管理地址：连上热点后看 WiFi 网关 IP（应用里「运行状态」卡片会显示当前网关和 WiFi 状态），或在浏览器打开网关 IP 看是否能进设备后台；
+   - 手动指定「设备类型 / 接口协议」：中兴方案选「中兴 goform」，华为选「华为 HiLink」；
+   - 需要登录的华为固件 / 其它品牌：在浏览器登录设备后台，按 F12 打开开发者工具，在 Network 里找到返回信号数据的请求，把它的完整 URL 填进「设备地址 / 接口 URL」，协议选「通用接口」。只要返回的 JSON / XML / 文本里包含 `rsrp`、`signalbar`、`signal_level`、`network_type`、`operator`、`plmn` 等常见字段，就能自动解析；
+   - 部分中兴老固件可能把地址设成 `192.168.1.1`，留空自动识别会覆盖，也可以手动填 IP。
 
 ---
 
@@ -115,10 +138,10 @@
 
 1. **准备环境**：解锁 Bootloader，刷入 KernelSU 或 Magisk，安装适配当前 Android 版本的 Zygisk Next 与 LSPosed。
 2. **安装 APK**：从本仓库 Releases 下载 `U30Pro-FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
-3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「U30 Pro 信号映射」** → 确认作用域勾选 **系统框架（android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，通常会自动勾选）。
+3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，通常会自动勾选）。
 4. **重启手机**：框架层 hook 在 `system_server` 中加载，首次启用需重启（仅重启 SystemUI 只对 SystemUI 部分生效）。
-5. **连接 U30 Pro**：手机连接 U30 Pro 的 WiFi。
-6. **开始桥接**：打开「U30 Pro 信号映射」应用 → 点击 **开始桥接** → 状态栏出现第二组信号，并随 U30 Pro 信号格数变化。
+5. **连接随身 WiFi**：手机连接随身 WiFi 的 WiFi 热点，按[连接你的随身 WiFi](#连接你的随身-wifi)完成检测。
+6. **开始桥接**：打开「随身 WiFi 信号映射」应用 → 点击 **开始桥接** → 状态栏出现第二组信号，并随随身 WiFi 信号格数变化。
 
 ---
 
@@ -128,15 +151,17 @@
 
 - **顶部卡片**：卡 2 当前状态（在线 / 无服务 / 已隐藏）、运营商、信号柱预览、网络制式（5G/4G）。
 - **启用卡 2 伪装**：总开关，关闭后状态栏恢复为仅显示真实 SIM 卡。
-- **运营商预设**：中国移动 / 中国联通 / 中国电信 / 中国广电 / **自定义**。桥接运行时按 U30 Pro 接口的 `network_provider` 自动切换，也可手动选择；选择「自定义」可填写运营商名称、简称、MCC、MNC（适用于境外卡与虚拟运营商）。
-- **U30 Pro 连接**：
-  - 地址：留空时自动识别当前 WiFi 网关，失败回退 `192.168.0.1`；也可点击「填入当前网关」或手动填写。
-  - 轮询间隔：1 秒 / 2 秒 / 5 秒，默认 2 秒。
-  - **跟随 WiFi / U30 Pro 状态**（默认开）：未连接 WiFi 或 U30 Pro 不可达时，卡 2 立即进入断连状态。
+- **运营商预设**：中国移动 / 中国联通 / 中国电信 / 中国广电 / **自定义**。桥接运行时按随身 WiFi 接口返回自动切换，也可手动选择；选择「自定义」可填写运营商名称、简称、MCC、MNC（适用于境外卡与虚拟运营商）。
+- **随身 WiFi 连接**：
+  - **跟随 WiFi / 设备状态**（默认开）：未连接 WiFi 或随身 WiFi 不可达时，卡 2 立即进入断连状态。
   - **断连时隐藏卡 2（像未插卡）**（默认开）：断连时移除第二组信号，不显示“无服务”；关闭后保留卡 2 并显示“无服务 / 0 格”。
+  - **设备类型 / 接口协议**：自动识别 / 中兴 goform / 华为 HiLink / 通用接口。
+  - **设备地址 / 接口 URL**：留空自动探测当前网关与常见管理地址；也可点击「填入当前网关」或手动填写 IP / 完整 URL（通用接口模式需填完整 URL）。
+  - **检测设备**：在工作线程中探测并显示命中的协议、地址、运营商、信号与原始返回，结果保留在按钮下方。
+  - 轮询间隔：1 秒 / 2 秒 / 5 秒，默认 2 秒。
   - **开机自启桥接**：开机后自动恢复信号同步。
   - **后台保活**：跳转系统设置为应用加入电池优化白名单，避免桥接服务被清理。
-- **运行状态卡片**：显示最近一次轮询结果与 U30 Pro 接口原始返回，便于排查问题。
+- **运行状态卡片**：显示最近一次轮询结果（含命中的协议与地址）与接口原始返回，便于排查问题。
 - **开始 / 停止桥接**：主按钮。
 
 ### 通知
@@ -145,7 +170,7 @@
 
 ### 换卡与境外使用
 
-- U30 Pro 更换国内 SIM 卡：桥接识别 `network_provider` 后自动切换对应运营商预设。
+- 随身 WiFi 更换国内 SIM 卡：桥接识别接口返回的运营商后自动切换对应预设。
 - 更换境外卡或虚拟运营商：接口返回的名称无法匹配预设时，按返回的名称、MCC/MNC 自动建立自定义运营商；也可手动在「自定义」中填写。
 
 ---
@@ -164,7 +189,7 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `enabled` | bool | 是否启用卡 2 伪装 |
-| `online` | bool | U30 Pro 是否在线；`false` 且 `hideWhenOffline=false` 时显示无服务 |
+| `online` | bool | 随身 WiFi 是否在线；`false` 且 `hideWhenOffline=false` 时显示无服务 |
 | `hideWhenOffline` | bool | 断连时是否隐藏卡 2（与未插卡一致） |
 | `carrierKey` | string | 运营商预设 key：`cmcc` / `cucc` / `ctcc` / `cbn` / `custom` |
 | `carrierName` / `operatorAlphaLong` / `operatorAlphaShort` | string | 运营商全称 / 显示名 / 简称 |
@@ -173,7 +198,7 @@
 | `fakeSlotIndex` | int | 假卡槽位，默认 `1`（卡 2） |
 | `signalLevel` | int | 信号格数 `0~4` |
 | `networkType` | string | 网络制式，如 `NR`（显示为 5G）、`LTE`（4G） |
-| `iccId` / `imsi` / `phoneNumber` | string | 假卡身份信息（可选，来自 U30 Pro 当前在网卡） |
+| `iccId` / `imsi` / `phoneNumber` | string | 假卡身份信息（可选，来自随身 WiFi 当前在网卡） |
 
 ---
 
@@ -209,14 +234,26 @@ gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 - 检查应用内「断连时隐藏卡 2」是否开启且当前 `online=false`（此时按设计隐藏）。
 - 刚修改开关后等待 1~2 秒，模块每 0.6 秒检查一次配置。
 
-**Q：U30 Pro 刷了 OpenWrt 还能用吗？**
-- 不能。当前版本依赖原厂固件的 `goform_get_cmd_process` 接口，OpenWrt 不提供该接口，需自行修改 `ZteClient` 适配其它数据源。
+**Q：换了别的随身 WiFi 还能用吗？**
+- 可以试一下：协议选「自动识别」、地址留空，点「检测设备」。中兴方案（goform）、免登录的华为 HiLink、以及任意返回信号的 HTTP 接口都可以接入；除 U30 Pro 外的型号未逐一实机验证。
 
-**Q：手机连接的不是 U30 Pro 的 WiFi（中间隔了路由器）？**
-- 地址留空时，自动模式先尝试当前网关，失败回退 `192.168.0.1`；若 U30 Pro 地址不同，请在应用中手动填写实际管理地址。
+**Q：检测不到设备怎么办？**
+- 先确认手机连的是随身 WiFi 的热点，不是家里路由器；
+- 看「运行状态」卡片里的 WiFi 网关 IP，在浏览器打开它，确认能进设备后台；
+- 手动选择协议（中兴 / 华为），或把设备后台里返回信号数据的接口 URL 填进地址栏后选择「通用接口」；
+- 华为设备若提示需要登录，请使用浏览器登录后从开发者工具 Network 面板复制对应接口 URL，用「通用接口」模式接入。
+
+**Q：随身 WiFi 刷了 OpenWrt 还能用吗？**
+- 原版 OpenWrt 没有原厂管理接口，默认不能直接用；可以在固件侧提供返回信号的 HTTP 接口（例如 AT / mmcli / ubus 转换的 JSON），然后在应用中用「通用接口」模式填入 URL。
+
+**Q：手机连的不是随身 WiFi 的 WiFi（中间隔了路由器）？**
+- 地址留空时，自动识别会先试当前网关，再探测常见管理地址（如 `192.168.0.1`、`192.168.8.1`）；若随身 WiFi 地址不同或在其它网段，请在应用中手动填写实际管理地址。
 
 **Q：重启后需要重新设置吗？**
 - 不需要。配置与桥接开关保存在本地；开启「开机自启桥接」后开机自动恢复（HyperOS 可能需要在电池设置中允许自启或关闭省电限制，可使用应用内的「后台保活」）。
+
+**Q：检测时返回的是网页而不是信号数据？**
+- 说明该地址是路由器后台或登录页，不是信号接口。应用会提示「返回的是网页而不是信号接口」；此时清空地址留空自动探测，或换协议 / 填写具体接口 URL。
 
 **Q：是否会影响真实 SIM 卡？**
 - 不会。真实卡（槽 0）的订阅、信号、通话与数据完全走系统原生逻辑；假卡占用槽位 1，若槽位 1 实际插卡，模块自动放弃伪造（真实卡优先）。
@@ -248,7 +285,7 @@ fake-sim2/
 │           └── ui/
 │               ├── MainActivity.java          HyperOS 风格主界面（纯 Java 自绘）
 │               ├── SignalBridgeService.java   前台服务：轮询、写配置、通知
-│               ├── ZteClient.java             U30 Pro goform 接口客户端
+│               ├── MifiClient.java            随身 WiFi 多协议客户端（中兴 / 华为 / 通用接口）
 │               ├── NetUtil.java               当前 WiFi / 网关检测
 │               └── BootReceiver.java          开机自启
 ├── docs/screenshot.jpg                  效果截图

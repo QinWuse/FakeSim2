@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 个人签名配置：keystore.properties 不提交到仓库（见 .gitignore），
+// 没有该文件时 release 构建退回 debug 签名，方便别人自行编译测试。
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'com.qinwuse.fakesim2'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.qinwuse.fakesim2"
+        minSdk 29
+        targetSdk 35
+        versionCode 3
+        versionName "0.3.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    lint {
+        // release 构建不因 lint 阻断（模块里有大量反射调用，lint 误报较多）
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // LSPosed 兼容经典 Xposed API；compileOnly，运行时由 LSPosed 提供
+    compileOnly 'de.robv.android.xposed:api:82'
+}

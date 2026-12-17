@@ -1,0 +1,7 @@
+<resources>
+    <!-- LSPosed 安装后自动勾选的作用域 -->
+    <string-array name="xposed_scope">
+        <item>android</item>
+        <item>com.android.systemui</item>
+    </string-array>
+</resources>

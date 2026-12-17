@@ -4,7 +4,7 @@
 
 ![Android](https://img.shields.io/badge/Android-17%20%2F%20HyperOS%204-3482FF)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-0.4.0-blue)
+![Version](https://img.shields.io/badge/version-0.4.1-blue)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)
 
 ![效果预览](docs/screenshot.jpg)
@@ -17,6 +17,7 @@
 - 不提供真实通话、短信或蜂窝数据，也无法通过需要真实 SIM 鉴权的校验（SIM 鉴权在基带与运营商核心网完成，WiFi/USB 仅提供 IP 层连接）。
 - 实际网络出口仍为 WiFi / USB 共享，即你的随身 WiFi。
 - 本项目仅供学习、研究与个人设备使用，请遵守当地法律法规及运营商条款。
+- **兼容性声明**：目前仅在中兴 U30 Pro（原厂固件）上完成实机验证，其它随身 WiFi 设备、其它机型与系统版本均为理论兼容，需自行测试。应用进入时会弹窗提醒，主界面顶部也有常驻提示条。
 
 ---
 
@@ -47,6 +48,8 @@
 | 运营商预设与自定义 | 内置移动、联通、电信、广电预设，换卡时按接口返回自动切换；境外卡可自定义名称、简称、MCC、MNC，桥接服务也会根据接口返回的名称自动创建自定义项 |
 | 即时生效 | 开关状态与配置变更约 1 秒内生效，无需重启 SystemUI 或手机 |
 | 设备检测 | 应用内「检测设备」一键探测并显示命中的协议、地址、运营商、信号格数与 RSRP，方便排查连不上的问题 |
+| 兼容性提示 | 主界面顶部常驻「仅在中兴 U30 Pro 上实测」提示条，进入应用时弹窗提醒（同版本可选「不再提示」，升级后重新提示），模块描述中同样注明 |
+| 检查更新 | 「关于与更新」卡片内点击「检查更新」，读取 GitHub Release 最新版本并与当前版本比较，有新版本时可直接跳转下载 |
 | HyperOS 风格界面 | 纯 Java 自绘、无 androidx 依赖，跟随系统深浅色；包含大标题、圆角卡片、胶囊开关与实时信号柱预览 |
 
 **支持的设备类型**
@@ -149,6 +152,7 @@
 
 ### 主界面
 
+- **兼容性提示条**：顶部橙色提示条，说明仅在中兴 U30 Pro 上实测，点击可再次查看完整提示弹窗。
 - **顶部卡片**：卡 2 当前状态（在线 / 无服务 / 已隐藏）、运营商、信号柱预览、网络制式（5G/4G）。
 - **启用卡 2 伪装**：总开关，关闭后状态栏恢复为仅显示真实 SIM 卡。
 - **运营商预设**：中国移动 / 中国联通 / 中国电信 / 中国广电 / **自定义**。桥接运行时按随身 WiFi 接口返回自动切换，也可手动选择；选择「自定义」可填写运营商名称、简称、MCC、MNC（适用于境外卡与虚拟运营商）。
@@ -163,6 +167,7 @@
   - **后台保活**：跳转系统设置为应用加入电池优化白名单，避免桥接服务被清理。
 - **运行状态卡片**：显示最近一次轮询结果（含命中的协议与地址）与接口原始返回，便于排查问题。
 - **开始 / 停止桥接**：主按钮。
+- **关于与更新卡片**：显示当前版本号；「检查更新」请求 GitHub Release 最新版本并提示是否有更新，有新版本时可点击「去下载」打开对应 APK 或 Release 页面；「GitHub 仓库 / Release」点击打开浏览器。
 
 ### 通知
 
@@ -258,6 +263,12 @@ gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 **Q：是否会影响真实 SIM 卡？**
 - 不会。真实卡（槽 0）的订阅、信号、通话与数据完全走系统原生逻辑；假卡占用槽位 1，若槽位 1 实际插卡，模块自动放弃伪造（真实卡优先）。
 
+**Q：如何检查更新？**
+- 打开应用滑到最底部「关于与更新」卡片，点击「检查更新」。应用会请求 GitHub Release（优先 `api.github.com`，不可用时回退 `github.com` 跳转），发现新版本会弹窗提供下载入口；网络不通时提示检查失败，可点「GitHub 仓库 / Release」用浏览器手动查看。
+
+**Q：适配其它机型或随身 WiFi 吗？**
+- 仅中兴 U30 Pro 有实机验证。其它 HyperOS 机型需要系统字段一致，其它随身 WiFi 需能通过中兴 goform / 华为 HiLink / 通用接口读到信号；均需自行测试，遇到不工作的情况请附上「运行状态」与 `logcat -s FakeSim2` 日志反馈。
+
 ---
 
 ## 项目结构
@@ -286,6 +297,7 @@ fake-sim2/
 │               ├── MainActivity.java          HyperOS 风格主界面（纯 Java 自绘）
 │               ├── SignalBridgeService.java   前台服务：轮询、写配置、通知
 │               ├── MifiClient.java            随身 WiFi 多协议客户端（中兴 / 华为 / 通用接口）
+│               ├── UpdateChecker.java           GitHub Release 版本检查
 │               ├── NetUtil.java               当前 WiFi / 网关检测
 │               └── BootReceiver.java          开机自启
 ├── docs/screenshot.jpg                  效果截图

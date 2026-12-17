@@ -1,6 +1,7 @@
 package com.qinwuse.fakesim2.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -63,6 +64,10 @@ public class MainActivity extends Activity {
     private TextView heroCarrier, heroSub, heroPill, heroNet;
     private TextView statusLine, rawLine, pathLine, detectLine, detectBtn;
     private TextView bridgeBtn;
+    private TextView updateBtn, updateLine;
+    private String versionName = "";
+    /** 用户点了「不再提示」时记录的版本号；版本更新后会重新提示。 */
+    private static final String KEY_DISCLAIMER_SKIP_VERSION = "disclaimer_skip_version";
     private EditText urlInput;
     private TextView autoGwBtn;
     private final java.util.Map<String, TextView> carrierChips = new java.util.HashMap<>();
@@ -106,7 +111,40 @@ public class MainActivity extends Activity {
         }
         w.getDecorView().setSystemUiVisibility(flags);
 
+        try {
+            versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            versionName = "0.0.0";
+        }
+
         setContentView(buildRoot());
+        ui.postDelayed(this::showDisclaimerIfNeeded, 350);
+    }
+
+    /** 进入应用时弹出兼容性提示：仅在中兴 U30 Pro 上实测，其它机型/设备请自测。 */
+    private void showDisclaimerIfNeeded() {
+        if (isFinishing()) return;
+        // 同一个版本点过「不再提示」才跳过；升级版本后会再次提醒
+        if (versionName.equals(sp.getString(KEY_DISCLAIMER_SKIP_VERSION, ""))) return;
+        showDisclaimerDialog(true);
+    }
+
+    private void showDisclaimerDialog(boolean withSkip) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("兼容性提示")
+                .setMessage("本模块目前仅在中兴 U30 Pro（原厂固件）+ 澎湃 OS 4 上完成实机测试。\n\n"
+                        + "其它随身 WiFi 设备（华为、TP-Link、刷了 OpenWrt 的设备等）与其它机型、系统版本均为理论兼容，未经验证，请自行测试；"
+                        + "遇到不工作的情况可查看下方「运行状态」与 GitHub 说明。\n\n"
+                        + "本模块只修改状态栏显示与系统 API，不提供真实通话、短信或蜂窝数据。")
+                .setPositiveButton("我知道了", (d, w) -> d.dismiss())
+                .setCancelable(true);
+        if (withSkip) {
+            b.setNeutralButton("不再提示", (d, w) -> {
+                sp.edit().putString(KEY_DISCLAIMER_SKIP_VERSION, versionName).apply();
+                d.dismiss();
+            });
+        }
+        b.show();
     }
 
     private void setupPalette() {
@@ -157,8 +195,35 @@ public class MainActivity extends Activity {
         subtitle.setText("把随身 WiFi（中兴 U30 Pro、华为等）的网络信号显示成手机卡2 · HyperOS 4 / LSPosed");
         subtitle.setTextColor(cSub);
         subtitle.setTextSize(13f);
-        subtitle.setPadding(0, dp(6), 0, dp(18));
+        subtitle.setPadding(0, dp(6), 0, dp(12));
         root.addView(subtitle);
+
+        // ---- 兼容性提示条（仅 U30 Pro 实测） ----
+        LinearLayout warn = new LinearLayout(this);
+        warn.setOrientation(LinearLayout.VERTICAL);
+        warn.setBackground(round(dark ? 0x33FF9F0A : 0x1AFF9F0A, dp(16)));
+        warn.setPadding(dp(14), dp(11), dp(14), dp(11));
+        TextView warnTitle = new TextView(this);
+        warnTitle.setText("兼容性提示 · 点击查看详情");
+        warnTitle.setTextColor(ORANGE);
+        warnTitle.setTextSize(13f);
+        warnTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        warn.addView(warnTitle);
+        TextView warnBody = new TextView(this);
+        warnBody.setText("仅在中兴 U30 Pro（原厂固件）上完成实机测试。其它随身 WiFi 设备与其它机型/系统版本请自行测试，不保证可用。");
+        warnBody.setTextColor(cText);
+        warnBody.setTextSize(12f);
+        warnBody.setLineSpacing(dp(2), 1f);
+        warnBody.setPadding(0, dp(3), 0, 0);
+        warn.addView(warnBody);
+        warn.setClickable(true);
+        warn.setOnClickListener(v -> {
+            if (!isFinishing()) showDisclaimerDialog(false);
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.bottomMargin = dp(18);
+        root.addView(warn, wlp);
 
         // ---- 顶部状态卡 ----
         LinearLayout hero = card();
@@ -501,9 +566,88 @@ public class MainActivity extends Activity {
         c3.addView(stBox);
         root.addView(c3);
 
+        // ---- 关于与更新卡片 ----
+        addSection(root, "关于与更新");
+        LinearLayout c4 = card();
+
+        LinearLayout verRow = new LinearLayout(this);
+        verRow.setOrientation(LinearLayout.HORIZONTAL);
+        verRow.setGravity(Gravity.CENTER_VERTICAL);
+        verRow.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout verCol = new LinearLayout(this);
+        verCol.setOrientation(LinearLayout.VERTICAL);
+        TextView vt = new TextView(this);
+        vt.setText("当前版本 " + versionName);
+        vt.setTextColor(cText);
+        vt.setTextSize(15f);
+        verCol.addView(vt);
+        TextView vs = new TextView(this);
+        vs.setText("从 GitHub Release 检查最新版本");
+        vs.setTextColor(cSub);
+        vs.setTextSize(12f);
+        vs.setPadding(0, dp(2), 0, 0);
+        verCol.addView(vs);
+        verRow.addView(verCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        updateBtn = new TextView(this);
+        updateBtn.setText("检查更新");
+        updateBtn.setTextColor(cAccent);
+        updateBtn.setTextSize(13f);
+        updateBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        updateBtn.setPadding(dp(12), dp(8), 0, dp(8));
+        updateBtn.setClickable(true);
+        updateBtn.setOnClickListener(v -> checkUpdate());
+        verRow.addView(updateBtn);
+        c4.addView(verRow);
+
+        updateLine = new TextView(this);
+        updateLine.setTextColor(cSub);
+        updateLine.setTextSize(12f);
+        updateLine.setPadding(dp(16), 0, dp(16), dp(10));
+        updateLine.setLineSpacing(dp(2), 1f);
+        updateLine.setVisibility(View.GONE);
+        c4.addView(updateLine);
+        addDivider(c4);
+
+        LinearLayout ghRow = new LinearLayout(this);
+        ghRow.setOrientation(LinearLayout.HORIZONTAL);
+        ghRow.setGravity(Gravity.CENTER_VERTICAL);
+        ghRow.setPadding(dp(16), dp(12), dp(16), dp(12));
+        ghRow.setClickable(true);
+        LinearLayout ghCol = new LinearLayout(this);
+        ghCol.setOrientation(LinearLayout.VERTICAL);
+        TextView gt = new TextView(this);
+        gt.setText("GitHub 仓库 / Release");
+        gt.setTextColor(cText);
+        gt.setTextSize(15f);
+        ghCol.addView(gt);
+        TextView gs = new TextView(this);
+        gs.setText("github.com/" + UpdateChecker.REPO);
+        gs.setTextColor(cSub);
+        gs.setTextSize(12f);
+        gs.setPadding(0, dp(2), 0, 0);
+        ghCol.addView(gs);
+        ghRow.addView(ghCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView goBtn = new TextView(this);
+        goBtn.setText("打开");
+        goBtn.setTextColor(cAccent);
+        goBtn.setTextSize(13f);
+        goBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        goBtn.setPadding(dp(12), dp(8), 0, dp(8));
+        ghRow.addView(goBtn);
+        ghRow.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_URL)));
+            } catch (Throwable t) {
+                toast("无法打开浏览器：" + t.getMessage());
+            }
+        });
+        c4.addView(ghRow);
+
+        root.addView(c4);
+
         // 底部说明
         TextView foot = new TextView(this);
-        foot.setText("说明：本模块只修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据；数据仍走 WiFi。");
+        foot.setText("说明：本模块仅在中兴 U30 Pro 上实测，其它机型与设备请自测；只修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据，数据仍走 WiFi。");
         foot.setTextColor(cSub);
         foot.setTextSize(11f);
         foot.setPadding(dp(4), dp(16), dp(4), 0);
@@ -684,6 +828,54 @@ public class MainActivity extends Activity {
                 }
             });
         }, "FakeSim2Detect").start();
+    }
+
+    /** 检查 GitHub Release 最新版本（工作线程请求，结果更新 updateLine 并弹窗）。 */
+    private void checkUpdate() {
+        if (updateBtn == null || !updateBtn.isEnabled()) return;
+        updateBtn.setEnabled(false);
+        updateLine.setVisibility(View.VISIBLE);
+        updateLine.setTextColor(cSub);
+        updateLine.setText("正在检查 GitHub Release…");
+        new Thread(() -> {
+            UpdateChecker.Result r = UpdateChecker.latest();
+            ui.post(() -> {
+                if (isFinishing()) return;
+                updateBtn.setEnabled(true);
+                if (r == null || !r.ok) {
+                    updateLine.setTextColor(ORANGE);
+                    updateLine.setText("检查失败：" + (r != null && r.error != null ? r.error : "网络异常")
+                            + "\n可点击下方 GitHub 仓库手动查看 Release。");
+                    toast("检查更新失败，请检查网络");
+                    return;
+                }
+                if (UpdateChecker.isNewer(r.tag, versionName)) {
+                    updateLine.setTextColor(cAccent);
+                    updateLine.setText("发现新版本 " + r.tag + "（当前 " + versionName + "）");
+                    showUpdateDialog(r);
+                } else {
+                    updateLine.setTextColor(GREEN);
+                    updateLine.setText("已是最新版本（当前 " + versionName + "，GitHub 最新 " + r.tag + "）");
+                    toast("已是最新版本");
+                }
+            });
+        }, "FakeSim2Update").start();
+    }
+
+    private void showUpdateDialog(UpdateChecker.Result r) {
+        String target = (r.apkUrl != null && !r.apkUrl.isEmpty()) ? r.apkUrl : r.pageUrl;
+        new AlertDialog.Builder(this)
+                .setTitle("发现新版本 " + r.tag)
+                .setMessage("当前版本：" + versionName + "\n最新版本：" + r.tag + "\n\n是否前往 GitHub Release 下载更新？")
+                .setPositiveButton("去下载", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
+                    } catch (Throwable t) {
+                        toast("无法打开浏览器：" + t.getMessage());
+                    }
+                })
+                .setNegativeButton("稍后", (d, w) -> d.dismiss())
+                .show();
     }
 
     private EditText miniInput(String hint, float weight) {

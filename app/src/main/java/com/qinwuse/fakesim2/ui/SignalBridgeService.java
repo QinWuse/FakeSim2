@@ -213,16 +213,37 @@ public class SignalBridgeService extends Service {
             byte[] data = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             ContentResolver cr = ctx.getApplicationContext().getContentResolver();
             Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            Cursor c = cr.query(collection, new String[]{MediaStore.Downloads._ID},
-                    MediaStore.Downloads.DISPLAY_NAME + "=?", new String[]{"fake_sim2.json"}, null);
+            // 找出本应用自己创建过的配置行：优先精确的 fake_sim2.json；
+            // 若该名字被别的来源（例如卸载重装前遗留的文件，owner 为 NULL）占着，MediaStore 会把新文件改名成
+            // "fake_sim2 (1).json"，所以这里用 LIKE 找到自己的行按 _id 更新，并顺手删掉多余的重复副本，避免每轮轮询都新建文件。
             Uri target = null;
+            java.util.List<Uri> extras = new java.util.ArrayList<>();
+            Cursor c = cr.query(collection,
+                    new String[]{MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME},
+                    MediaStore.Downloads.DISPLAY_NAME + " LIKE ?",
+                    new String[]{"fake_sim2%.json"}, null);
             if (c != null) {
                 try {
-                    if (c.moveToFirst()) {
-                        target = Uri.withAppendedPath(collection, String.valueOf(c.getLong(0)));
+                    while (c.moveToNext()) {
+                        Uri u = Uri.withAppendedPath(collection, String.valueOf(c.getLong(0)));
+                        String name = c.getString(1);
+                        if ("fake_sim2.json".equals(name) && target == null) {
+                            target = u;
+                        } else {
+                            extras.add(u);
+                        }
                     }
                 } finally {
                     c.close();
+                }
+            }
+            if (target == null && !extras.isEmpty()) {
+                target = extras.remove(0);
+            }
+            for (Uri u : extras) {
+                try {
+                    cr.delete(u, null, null);
+                } catch (Throwable ignored) {
                 }
             }
             if (target != null) {

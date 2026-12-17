@@ -198,14 +198,39 @@ public final class FakeConfig {
     }
 
     public static File findReadableFile() {
+        java.util.List<File> candidates = new java.util.ArrayList<>();
         for (String p : READ_PATHS) {
             try {
-                File f = new File(p);
-                if (f.isFile() && f.canRead()) return f;
+                candidates.add(new File(p));
             } catch (Throwable ignored) {
             }
         }
-        return null;
+        // 兼容 MediaStore 因同名冲突自动改名的副本（例如 "fake_sim2 (1).json"）
+        for (String dir : new String[]{"/sdcard/Download", "/storage/emulated/0/Download"}) {
+            try {
+                File[] list = new File(dir).listFiles();
+                if (list == null) continue;
+                for (File f : list) {
+                    String n = f.getName();
+                    if (n.startsWith("fake_sim2") && n.endsWith(".json")) candidates.add(f);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        File best = null;
+        long bestTime = Long.MIN_VALUE;
+        for (File f : candidates) {
+            try {
+                if (!f.isFile() || !f.canRead()) continue;
+                long t = f.lastModified();
+                if (best == null || t > bestTime) {
+                    best = f;
+                    bestTime = t;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return best;
     }
 
     public static FakeConfig fromJson(JSONObject o) {

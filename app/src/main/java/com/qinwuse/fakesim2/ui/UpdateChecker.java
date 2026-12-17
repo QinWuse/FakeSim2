@@ -18,16 +18,16 @@ import java.util.regex.Pattern;
  * 检查 GitHub Release 最新版本。
  *
  * 数据源优先级：
- *  1. GitHub REST API：/repos/QinWuse/U30Pro-FakeSim2/releases/latest
- *  2. 网页跳转兜底：github.com/QinWuse/U30Pro-FakeSim2/releases/latest 跟随 302 得到 tag
+ *  1. GitHub REST API：/repos/QinWuse/FakeSim2/releases/latest
+ *  2. 网页跳转兜底：github.com/QinWuse/FakeSim2/releases/latest 跟随 302 得到 tag
  * 这样在部分只能访问 github.com 而访问不了 api.github.com 的网络环境下也能工作。
  */
 public final class UpdateChecker {
 
     private static final String TAG = "FakeSim2Update";
 
-    public static final String REPO = "QinWuse/U30Pro-FakeSim2";
-    public static final String REPO_URL = "https://github.com/QinWuse/U30Pro-FakeSim2";
+    public static final String REPO = "QinWuse/FakeSim2";
+    public static final String REPO_URL = "https://github.com/QinWuse/FakeSim2";
     public static final String RELEASES_URL = REPO_URL + "/releases";
     private static final String API_LATEST =
             "https://api.github.com/repos/" + REPO + "/releases/latest";

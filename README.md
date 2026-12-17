@@ -1,4 +1,4 @@
-# 随身 WiFi 信号映射（U30Pro-FakeSim2）
+# 随身 WiFi 信号映射（FakeSim2）
 
 将随身 WiFi（插卡版 MiFi / 随身路由器）的移动网络信号映射为手机状态栏第二组信号（卡 2）的 LSPosed 模块，面向 HyperOS 4 / Android 17。最初为中兴 U30 Pro 开发，现已支持中兴 goform、华为 HiLink 以及通用 HTTP 接口等多种协议，理论上适用于大多数原厂固件的随身 WiFi。
 
@@ -140,7 +140,7 @@
 ## 安装
 
 1. **准备环境**：解锁 Bootloader，刷入 KernelSU 或 Magisk，安装适配当前 Android 版本的 Zygisk Next 与 LSPosed。
-2. **安装 APK**：从本仓库 Releases 下载 `U30Pro-FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
+2. **安装 APK**：从本仓库 Releases 下载 `FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
 3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，通常会自动勾选）。
 4. **重启手机**：框架层 hook 在 `system_server` 中加载，首次启用需重启（仅重启 SystemUI 只对 SystemUI 部分生效）。
 5. **连接随身 WiFi**：手机连接随身 WiFi 的 WiFi 热点，按[连接你的随身 WiFi](#连接你的随身-wifi)完成检测。

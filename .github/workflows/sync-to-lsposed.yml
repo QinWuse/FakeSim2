@@ -1,0 +1,94 @@
+name: Sync release to LSPosed repository
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to sync (leave empty to use the latest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*[0-9]+' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
+          VERSION_NAME=$(grep -E '^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ]; then
+            echo "Could not read versionCode/versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "lsp_tag=${VERSION_CODE}-${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "title=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Find upstream release and download APK
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then TAG="$EVENT_TAG"; fi
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "No release tag found"
+            exit 1
+          fi
+          # Release 发布事件可能早于 APK 上传完成，最多等待 10 分钟再退出
+          APK=""
+          for i in $(seq 1 40); do
+            APK=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name // ""' | grep -i '\.apk$' | head -n1 || true)
+            if [ -n "$APK" ]; then break; fi
+            echo "APK asset not uploaded yet (attempt $i/40), waiting 15s..."
+            sleep 15
+          done
+          if [ -z "$APK" ]; then
+            echo "No APK asset found on release $TAG after waiting"
+            exit 1
+          fi
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$APK" --dir dist
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > release-body.md
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release to Xposed-Modules-Repo
+        env:
+          GH_TOKEN: ${{ secrets.LSP_SYNC_TOKEN }}
+          LSP_REPO: Xposed-Modules-Repo/io.github.qinwuse.fakesim2
+          LSP_TAG: ${{ steps.ver.outputs.lsp_tag }}
+          TITLE: ${{ steps.ver.outputs.title }}
+          APK: ${{ steps.rel.outputs.apk }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Missing repository secret LSP_SYNC_TOKEN"
+            exit 1
+          fi
+          # The mirror repository only hosts the APK asset.
+          sed -i '/-source\.zip/d' release-body.md
+          if gh release view "$LSP_TAG" --repo "$LSP_REPO" >/dev/null 2>&1; then
+            echo "Release $LSP_TAG already exists, updating asset and notes"
+            gh release upload "$LSP_TAG" "dist/$APK" --repo "$LSP_REPO" --clobber
+            gh release edit "$LSP_TAG" --repo "$LSP_REPO" --title "$TITLE" --notes-file release-body.md
+          else
+            echo "Creating release $LSP_TAG in $LSP_REPO"
+            gh release create "$LSP_TAG" "dist/$APK" --repo "$LSP_REPO" --target main --title "$TITLE" --notes-file release-body.md
+          fi

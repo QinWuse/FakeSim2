@@ -4,7 +4,7 @@
 
 ![Android](https://img.shields.io/badge/Android-17%20%2F%20HyperOS%204-3482FF)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-0.4.3-blue)
+![Version](https://img.shields.io/badge/version-0.5.0-blue)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)
 
 ![效果预览](docs/screenshot.jpg)
@@ -17,7 +17,7 @@
 - 不提供真实通话、短信或蜂窝数据，也无法通过需要真实 SIM 鉴权的校验（SIM 鉴权在基带与运营商核心网完成，WiFi/USB 仅提供 IP 层连接）。
 - 实际网络出口仍为 WiFi / USB 共享，即你的随身 WiFi。
 - 本项目仅供学习、研究与个人设备使用，请遵守当地法律法规及运营商条款。
-- **兼容性声明**：目前仅在中兴 U30 Pro（原厂固件）上完成实机验证，其它随身 WiFi 设备、其它机型与系统版本均为理论兼容，需自行测试。应用进入时会弹窗提醒，主界面顶部也有常驻提示条。
+- **兼容性声明**：目前仅在中兴 U30 Pro（原厂固件）上完成实机验证，其它随身 WiFi 设备、其它机型与系统版本均为理论兼容，需自行测试。应用进入时会弹窗提醒，映射页顶部也有常驻的「兼容性提示」卡片。
 
 ---
 
@@ -48,9 +48,9 @@
 | 运营商预设与自定义 | 内置移动、联通、电信、广电预设，换卡时按接口返回自动切换；境外卡可自定义名称、简称、MCC、MNC，桥接服务也会根据接口返回的名称自动创建自定义项 |
 | 即时生效 | 开关状态与配置变更约 1 秒内生效，无需重启 SystemUI 或手机 |
 | 设备检测 | 应用内「检测设备」一键探测并显示命中的协议、地址、运营商、信号格数与 RSRP，方便排查连不上的问题 |
-| 兼容性提示 | 主界面顶部常驻「仅在中兴 U30 Pro 上实测」提示条，进入应用时弹窗提醒（同版本可选「不再提示」，升级后重新提示），模块描述中同样注明 |
-| 检查更新 | 「关于与更新」卡片内点击「检查更新」，读取 GitHub Release 最新版本并与当前版本比较，有新版本时可直接跳转下载 |
-| HyperOS 风格界面 | 纯 Java 自绘、无 androidx 依赖，跟随系统深浅色；包含大标题、圆角卡片、胶囊开关与实时信号柱预览 |
+| 兼容性提示 | 映射页顶部常驻「仅在中兴 U30 Pro 上实测」提示卡片，进入应用时弹窗提醒（同版本可选「不再提示」，升级后重新提示），模块描述中同样注明 |
+| 检查更新 | 「关于」页点击「检查更新」，读取 GitHub Release 最新版本并与当前版本比较，有新版本时可直接跳转下载 |
+| HyperOS 风格界面 | 采用 Miuix KMP + miuix-glass 的 Jetpack Compose 界面（与 MiLinkBridge 同款组件与视觉规范）：渐变光晕背景、玻璃顶栏、玻璃卡片、Hero 状态卡、悬浮 Dock、胶囊选择项与玻璃弹窗，跟随系统深浅色 |
 
 **支持的设备类型**
 
@@ -119,7 +119,7 @@
 
 - 手机端：理论上适用于 HyperOS 4 及使用 `miuiLevel` 信号字段的 MIUI 系版本，但仅在上述设备验证。不同机型或系统版本的字段名、类名可能不同；若日志出现 `skip ...` / `failed`，需按实际系统补充 hook。
 - 随身 WiFi 端：中兴 goform（U30 Pro 实测）、华为 HiLink（免登录固件）、通用接口（任意返回信号的 HTTP 接口）。**除 U30 Pro 外的型号均未实机验证**，识别不到时请按下面的「连接你的随身 WiFi」逐步排查。
-- 最低 `minSdk 29`，建议 Android 15 及以上（以 HyperOS 4 为目标）。
+- 最低 `minSdk 33`（Android 13，受 Miuix 玻璃组件要求限制），建议 Android 15 及以上（以 HyperOS 4 为目标）。
 - 依赖 LSPosed（兼容经典 Xposed API 93+）。
 
 ### 连接你的随身 WiFi
@@ -130,7 +130,7 @@
 2. **保持默认「自动识别」和空地址**：打开「随身 WiFi 信号映射」App → 随身 WiFi 连接 → 点 **检测设备**。应用会先试当前 WiFi 网关，再试 `192.168.0.1`、`192.168.1.1`、`192.168.8.1` 等常见管理地址，自动匹配中兴 goform / 华为 HiLink 协议。
 3. **看检测结果**：显示 `检测成功：中兴 goform @ 192.168.0.1 · 中国移动 · 3/4 格 · RSRP -92 dBm · 5G` 即可点「开始桥接」。
 4. **检测不到时**：
-   - 确认设备管理地址：连上热点后看 WiFi 网关 IP（应用里「运行状态」卡片会显示当前网关和 WiFi 状态），或在浏览器打开网关 IP 看是否能进设备后台；
+   - 确认设备管理地址：连上热点后看 WiFi 网关 IP（应用「状态」页会显示当前网关和 WiFi 状态），或在浏览器打开网关 IP 看是否能进设备后台；
    - 手动指定「设备类型 / 接口协议」：中兴方案选「中兴 goform」，华为选「华为 HiLink」；
    - 需要登录的华为固件 / 其它品牌：在浏览器登录设备后台，按 F12 打开开发者工具，在 Network 里找到返回信号数据的请求，把它的完整 URL 填进「设备地址 / 接口 URL」，协议选「通用接口」。只要返回的 JSON / XML / 文本里包含 `rsrp`、`signalbar`、`signal_level`、`network_type`、`operator`、`plmn` 等常见字段，就能自动解析；
    - 部分中兴老固件可能把地址设成 `192.168.1.1`，留空自动识别会覆盖，也可以手动填 IP。
@@ -141,7 +141,7 @@
 
 1. **准备环境**：解锁 Bootloader，刷入 KernelSU 或 Magisk，安装适配当前 Android 版本的 Zygisk Next 与 LSPosed。
 2. **安装 APK**：从本仓库 Releases 下载 `FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
-   - 自 0.4.3 起 `applicationId` 为 `io.github.qinwuse.fakesim2`（LSPosed 官方仓库命名空间要求）；若曾安装 0.4.2 及更早版本，请先卸载旧包再安装，原配置需重新设置。
+   - 自 0.4.3 起 `applicationId` 为 `io.github.qinwuse.fakesim2`（LSPosed 官方仓库命名空间要求）；若曾安装 0.4.2 及更早版本，请先卸载旧包再安装，原配置需重新设置。0.4.3 及以上版本可直接覆盖安装 0.5.0（包名与签名不变）。
 3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（system，旧版显示为 android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，启用后会自动勾选推荐作用域）。
 4. **重启手机**：框架层 hook 在 `system_server` 中加载，首次启用需重启（仅重启 SystemUI 只对 SystemUI 部分生效）。
 5. **连接随身 WiFi**：手机连接随身 WiFi 的 WiFi 热点，按[连接你的随身 WiFi](#连接你的随身-wifi)完成检测。
@@ -153,8 +153,14 @@
 
 ### 主界面
 
-- **兼容性提示条**：顶部橙色提示条，说明仅在中兴 U30 Pro 上实测，点击可再次查看完整提示弹窗。
-- **顶部卡片**：卡 2 当前状态（在线 / 无服务 / 已隐藏）、运营商、信号柱预览、网络制式（5G/4G）。
+界面参考 [MiLinkBridge](https://github.com/QinWuse/MiLinkBridge) 的澎湃 OS 风格，使用同一套 Miuix KMP + miuix-glass 组件：渐变光晕背景、玻璃顶栏、玻璃卡片与悬浮 Dock，自动跟随系统深浅色；横屏时 Dock 靠在左侧。
+
+- **Hero 状态卡**：显示卡 2 当前状态（在线 / 无服务 / 已隐藏 / 未启动）、运营商、槽位、subId、信号格数与最近轮询时间，下方以三列展示「信号格 / 网络制式 / 轮询间隔」；点击卡片可切换到「状态」页。
+- **悬浮 Dock**：底部（横屏在左侧）三个标签页 —— **映射**、**状态**、**关于**。
+
+**映射页**
+
+- **兼容性提示卡片**：说明仅在中兴 U30 Pro 上实测，点击可再次查看完整提示弹窗。
 - **启用卡 2 伪装**：总开关，关闭后状态栏恢复为仅显示真实 SIM 卡。
 - **运营商预设**：中国移动 / 中国联通 / 中国电信 / 中国广电 / **自定义**。桥接运行时按随身 WiFi 接口返回自动切换，也可手动选择；选择「自定义」可填写运营商名称、简称、MCC、MNC（适用于境外卡与虚拟运营商）。
 - **随身 WiFi 连接**：
@@ -166,9 +172,18 @@
   - 轮询间隔：1 秒 / 2 秒 / 5 秒，默认 2 秒。
   - **开机自启桥接**：开机后自动恢复信号同步。
   - **后台保活**：跳转系统设置为应用加入电池优化白名单，避免桥接服务被清理。
-- **运行状态卡片**：显示最近一次轮询结果（含命中的协议与地址）与接口原始返回，便于排查问题。
-- **开始 / 停止桥接**：主按钮。
-- **关于与更新卡片**：显示当前版本号；「检查更新」请求 GitHub Release 最新版本并提示是否有更新，有新版本时可点击「去下载」打开对应 APK 或 Release 页面；「GitHub 仓库 / Release」点击打开浏览器。
+- **开始 / 停止桥接**：卡片下方的全宽主按钮。
+
+**状态页**
+
+- **运行状态卡片**：显示桥接服务是否运行、最近一次轮询结果（含命中的协议与地址）、WiFi 连接与网关、最近轮询时间、当前运营商；右上角「刷新」可手动刷新。
+- **调试信息卡片**：显示接口最近返回与配置文件路径，便于排查问题。
+
+**关于页**
+
+- **当前版本与检查更新**：显示版本号；「检查更新」请求 GitHub Release 最新版本并提示是否已是最新，有新版本时弹出玻璃弹窗可点击「去下载」打开对应 APK 或 Release 页面。
+- **GitHub 仓库 / Release**：点击打开浏览器。
+- **兼容性提示**：再次查看完整说明。
 
 ### 通知
 
@@ -210,17 +225,21 @@
 
 ## 构建
 
-环境：**JDK 17**、Gradle **8.9**、Android SDK **Platform 35**、AGP **8.7.3**。
+环境：**JDK 17+**（已用 Android Studio 2026.2.3 内置 JBR 25 验证）、Gradle **9.9.4**、Android SDK **Platform 37.2**、AGP **9.5.3**、Kotlin Compose 插件 **2.5.0**。
 
 ```bash
-# 在项目根目录执行
-gradle assembleDebug      # 输出 app/build/outputs/apk/debug/app-debug.apk
-gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
+# 在项目根目录执行（./gradlew 已随仓库提供）
+./gradlew assembleDebug      # 输出 app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
+
+# 依赖已缓存时可离线构建
+./gradlew assembleRelease --offline
 ```
 
-- 首次同步会从 `https://api.xposed.info/` 拉取 `de.robv.android.xposed:api:82`（`compileOnly`，运行时由 LSPosed 提供）。
-- 仓库未提交 `gradle-wrapper.jar`，可直接使用本机 Gradle 或 Android Studio 打开。
-- release 构建需在项目根目录配置 `keystore.properties`（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`）；未配置时退回 debug 构建配置。
+- 也可直接用 Android Studio（2026.2.3 或更新版本）打开项目根目录同步并构建。
+- Xposed API 以 `compileOnly` 方式引用仓库内的 `app/libs/api-82.jar`（运行时由 LSPosed 提供），无需联网拉取。
+- 界面依赖 Miuix KMP `0.9.5-rc06`（`miuix-ui` / `miuix-glass` / `miuix-material` / `miuix-blur` / `miuix-squircle` 的 Android 产物）与 `androidx.activity:activity-compose:1.13.0`；首次构建需联网下载这些依赖。
+- release 构建需在项目根目录配置 `keystore.properties`（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`）；未配置时退回 debug 签名。
 - 图标由 `tools/make_icon.py` 生成（依赖 Pillow），修改颜色或比例后重新运行即可。
 
 ---
@@ -233,7 +252,7 @@ gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 3. 查看日志：`adb logcat -s FakeSim2`，正常应出现 `buildFake ok: subId=100 slot=1 carrier=...`、`fake sub callback registered`、`dispatch first ok` 等记录。
 
 **Q：第二组信号已出现，但格数不正确或一直为 4 格？**
-- 模块读取公共下载目录的 `/sdcard/Download/fake_sim2.json`。确认桥接服务正在运行且该文件持续更新（应用「运行状态」卡片会显示最近一次结果）。
+- 模块读取公共下载目录的 `/sdcard/Download/fake_sim2.json`。确认桥接服务正在运行且该文件持续更新（应用「状态」页会显示最近一次结果与最近轮询时间）。
 - 若该文件为手动放置的旧文件，桥接运行时会覆盖它；也可删除后由桥接重新生成。
 
 **Q：应用内显示有信号，但状态栏不显示？**
@@ -265,7 +284,7 @@ gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 - 不会。真实卡（槽 0）的订阅、信号、通话与数据完全走系统原生逻辑；假卡占用槽位 1，若槽位 1 实际插卡，模块自动放弃伪造（真实卡优先）。
 
 **Q：如何检查更新？**
-- 打开应用滑到最底部「关于与更新」卡片，点击「检查更新」。应用会请求 GitHub Release（优先 `api.github.com`，不可用时回退 `github.com` 跳转），发现新版本会弹窗提供下载入口；网络不通时提示检查失败，可点「GitHub 仓库 / Release」用浏览器手动查看。
+- 打开应用切换到「关于」页，点击「检查更新」。应用会请求 GitHub Release（优先 `api.github.com`，不可用时回退 `github.com` 跳转），发现新版本会弹窗提供下载入口；网络不通时提示检查失败，可点「GitHub 仓库 / Release」用浏览器手动查看。
 
 **Q：适配其它机型或随身 WiFi 吗？**
 - 仅中兴 U30 Pro 有实机验证。其它 HyperOS 机型需要系统字段一致，其它随身 WiFi 需能通过中兴 goform / 华为 HiLink / 通用接口读到信号；均需自行测试，遇到不工作的情况请附上「运行状态」与 `logcat -s FakeSim2` 日志反馈。
@@ -276,12 +295,16 @@ gradle assembleRelease    # 输出 app/build/outputs/apk/release/app-release.apk
 
 ```
 fake-sim2/
+├── build.gradle.kts                     AGP 9.5.3 / Kotlin Compose 插件 2.5.0
+├── settings.gradle.kts                  仓库配置（阿里云镜像 + Google / MavenCentral）
+├── gradlew / gradlew.bat / gradle/      Gradle 9.9.4 Wrapper
 ├── app/
-│   ├── build.gradle                     AGP 8.7.3 / compileSdk 35 / release 构建配置
+│   ├── build.gradle.kts                 compileSdk 37.2 / minSdk 33 / release 签名配置
+│   ├── libs/api-82.jar                  Xposed API（compileOnly）
 │   └── src/main/
 │       ├── AndroidManifest.xml          xposedmodule / xposedscope 声明 + 界面 + 前台服务
 │       ├── assets/xposed_init           入口类：com.qinwuse.fakesim2.ModuleEntry
-│       ├── res/                         图标、字符串、作用域数组
+│       ├── res/                         图标、字符串、作用域数组、深浅色背景色
 │       └── java/com/qinwuse/fakesim2/
 │           ├── ModuleEntry.java         入口：按进程分发 framework / SystemUI hook
 │           ├── FakeConfig.java          共享配置（JSON，mtime 缓存）
@@ -295,7 +318,7 @@ fake-sim2/
 │           │   ├── SystemUiHooks.java         SystemUI 侧保底 hook（预留）
 │           │   └── ReflectUtil.java           反射工具 / Parcel 深拷贝
 │           └── ui/
-│               ├── MainActivity.java          HyperOS 风格主界面（纯 Java 自绘）
+│               ├── MainActivity.kt            HyperOS 风格主界面（Miuix + Compose，Kotlin）
 │               ├── SignalBridgeService.java   前台服务：轮询、写配置、通知
 │               ├── MifiClient.java            随身 WiFi 多协议客户端（中兴 / 华为 / 通用接口）
 │               ├── UpdateChecker.java           GitHub Release 版本检查

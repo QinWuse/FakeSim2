@@ -1,0 +1,1913 @@
+package com.qinwuse.fakesim2.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import com.qinwuse.fakesim2.FakeConfig
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+import java.io.File
+
+/**
+ * HyperOS / 澎湃 OS 风格主界面（Miuix + miuix-glass Compose）。
+ *
+ * 与 MiLinkBridge 使用同一套界面组件与视觉规范：渐变光晕背景、玻璃顶栏、
+ * 玻璃卡片、Hero 状态卡、悬浮 Dock、胶囊选择项与玻璃弹窗。
+ * 功能与旧版完全一致：卡2 开关、运营商预设/自定义、设备协议、轮询间隔、
+ * 设备地址与检测、开机自启、后台保活、桥接启停、运行状态、GitHub 更新检查。
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var sp: SharedPreferences
+    private lateinit var outFile: File
+    private var versionName = "0.0.0"
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private data class Snapshot(
+        val enabled: Boolean = true,
+        val cfgOnline: Boolean = true,
+        val hideWhenOffline: Boolean = true,
+        val carrierKey: String = FakeConfig.CARRIER_CMCC,
+        val carrierName: String = "中国移动",
+        val mcc: Int = 460,
+        val mnc: Int = 0,
+        val signalLevel: Int = 4,
+        val networkType: String = "NR",
+        val fakeSlotIndex: Int = 1,
+        val fakeSubId: Int = 100,
+        val running: Boolean = false,
+        val lastOk: Boolean = false,
+        val lastStatus: String = "尚未轮询",
+        val lastRaw: String = "",
+        val lastTime: Long = 0L,
+        val followWifi: Boolean = true,
+        val hideOfflinePref: Boolean = true,
+        val autoStart: Boolean = false,
+        val protocol: String = MifiClient.PROTO_AUTO,
+        val intervalMs: Long = SignalBridgeService.DEFAULT_INTERVAL_MS,
+        val wifiConnected: Boolean = false,
+        val gateway: String? = null
+    )
+
+    private sealed interface DialogState {
+        data class Disclaimer(val withSkip: Boolean) : DialogState
+        data class Update(val version: String, val apkUrl: String?, val pageUrl: String?) : DialogState
+    }
+
+    private sealed interface UpdateUi {
+        data object Idle : UpdateUi
+        data object Checking : UpdateUi
+        data class Latest(val text: String) : UpdateUi
+        data class Error(val text: String) : UpdateUi
+        data class Found(val text: String) : UpdateUi
+    }
+
+    // ------------------------------------------------------------ ui state
+
+    private var selectedTab by mutableIntStateOf(0)
+    private var dialog by mutableStateOf<DialogState?>(null)
+    private var nowTick by mutableLongStateOf(System.currentTimeMillis())
+    private var snap by mutableStateOf(Snapshot())
+
+    private var urlText by mutableStateOf("")
+    private var showCustom by mutableStateOf(false)
+    private var customName by mutableStateOf("")
+    private var customShort by mutableStateOf("")
+    private var customMcc by mutableStateOf("")
+    private var customMnc by mutableStateOf("")
+
+    private var detecting by mutableStateOf(false)
+    private var detectText by mutableStateOf("")
+
+    private var updateUi by mutableStateOf<UpdateUi>(UpdateUi.Idle)
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            refreshNow()
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sp = SignalBridgeService.prefs(this)
+        outFile = File(getExternalFilesDir(null), "fake_sim2.json")
+        versionName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+        } catch (t: Throwable) {
+            "0.0.0"
+        }
+        urlText = sp.getString(SignalBridgeService.KEY_URL, "") ?: ""
+        snap = readSnapshot()
+        setContent {
+            MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.System) }) {
+                SystemBarsEffect(isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f)
+                DashboardScreen()
+            }
+        }
+        // 仅在首次进入时提示，旋转屏幕等重建 Activity 不重复弹出
+        if (savedInstanceState == null) {
+            mainHandler.postDelayed({ showDisclaimerIfNeeded() }, 350L)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(ticker)
+        mainHandler.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        mainHandler.removeCallbacks(ticker)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    // ------------------------------------------------------------ logic
+
+    private fun toast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openUrl(url: String?) {
+        if (url.isNullOrBlank()) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (t: Throwable) {
+            toast("无法打开浏览器：" + t.message)
+        }
+    }
+
+    /** 进入应用时弹出兼容性提示：仅在中兴 U30 Pro 上实测，其它机型/设备请自测。 */
+    private fun showDisclaimerIfNeeded() {
+        if (isFinishing) return
+        // 同一个版本点过「不再提示」才跳过；升级版本后会再次提醒
+        if (versionName == sp.getString(KEY_DISCLAIMER_SKIP_VERSION, "")) return
+        dialog = DialogState.Disclaimer(true)
+    }
+
+    private fun readSnapshot(): Snapshot {
+        val cfg = try {
+            val loaded = FakeConfig.loadFrom(outFile)
+            if (outFile.isFile) loaded else FakeConfig()
+        } catch (t: Throwable) {
+            FakeConfig()
+        }
+        return Snapshot(
+            enabled = cfg.enabled,
+            cfgOnline = cfg.online,
+            hideWhenOffline = cfg.hideWhenOffline,
+            carrierKey = cfg.carrierKey ?: FakeConfig.CARRIER_CMCC,
+            carrierName = cfg.carrierName ?: "未知运营商",
+            mcc = cfg.mcc,
+            mnc = cfg.mnc,
+            signalLevel = cfg.signalLevel,
+            networkType = cfg.networkType ?: "",
+            fakeSlotIndex = cfg.fakeSlotIndex,
+            fakeSubId = cfg.fakeSubId,
+            running = SignalBridgeService.running,
+            lastOk = SignalBridgeService.lastOk,
+            lastStatus = SignalBridgeService.lastStatus ?: "尚未轮询",
+            lastRaw = SignalBridgeService.lastRaw ?: "",
+            lastTime = SignalBridgeService.lastTime,
+            followWifi = sp.getBoolean(SignalBridgeService.KEY_FOLLOW_WIFI, true),
+            hideOfflinePref = sp.getBoolean(SignalBridgeService.KEY_HIDE_OFFLINE, cfg.hideWhenOffline),
+            autoStart = sp.getBoolean(SignalBridgeService.KEY_AUTO_START, false),
+            protocol = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO) ?: MifiClient.PROTO_AUTO,
+            intervalMs = sp.getLong(SignalBridgeService.KEY_INTERVAL, SignalBridgeService.DEFAULT_INTERVAL_MS),
+            wifiConnected = NetUtil.isWifiConnected(this),
+            gateway = NetUtil.gatewayIp(this)
+        )
+    }
+
+    private fun refreshNow() {
+        nowTick = System.currentTimeMillis()
+        val next = readSnapshot()
+        if (next != snap) {
+            snap = next
+            if (FakeConfig.CARRIER_CUSTOM == next.carrierKey && !showCustom) {
+                showCustom = true
+                prefillCustom()
+            }
+        }
+    }
+
+    private fun setEnabled(checked: Boolean) {
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            cfg.enabled = checked
+            FakeConfig.writeTo(outFile, cfg)
+            refreshNow()
+        } catch (t: Throwable) {
+            toast("写入失败: " + t.message)
+        }
+    }
+
+    private fun setFollowWifi(checked: Boolean) {
+        sp.edit().putBoolean(SignalBridgeService.KEY_FOLLOW_WIFI, checked).apply()
+        refreshNow()
+    }
+
+    /** 开关“断连时隐藏卡2”：写偏好 + 立即更新配置（私有文件与公共副本），模块 1 秒内生效。 */
+    private fun setHideWhenOffline(hide: Boolean) {
+        sp.edit().putBoolean(SignalBridgeService.KEY_HIDE_OFFLINE, hide).apply()
+        Log.i("FakeSim2UI", "hideWhenOffline=$hide prefs=${sp.all} dataDir=$dataDir")
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            cfg.hideWhenOffline = hide
+            FakeConfig.writeTo(outFile, cfg)
+            SignalBridgeService.writePublicCopy(this, cfg)
+            refreshNow()
+        } catch (t: Throwable) {
+            toast("写入失败: " + t.message)
+        }
+    }
+
+    private fun setAutoStart(checked: Boolean) {
+        sp.edit().putBoolean(SignalBridgeService.KEY_AUTO_START, checked).apply()
+        refreshNow()
+    }
+
+    private fun setProtocol(key: String) {
+        sp.edit().putString(SignalBridgeService.KEY_PROTOCOL, key).apply()
+        refreshNow()
+    }
+
+    private fun setInterval(ms: Long) {
+        sp.edit().putLong(SignalBridgeService.KEY_INTERVAL, ms).apply()
+        refreshNow()
+    }
+
+    private fun selectCarrier(key: String) {
+        if (FakeConfig.CARRIER_CUSTOM == key) {
+            showCustom = !showCustom
+            if (showCustom) prefillCustom()
+            return
+        }
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            cfg.applyCarrier(key)
+            FakeConfig.writeTo(outFile, cfg)
+            refreshNow()
+            toast("卡2 已切换为 " + cfg.carrierName)
+        } catch (t: Throwable) {
+            toast("写入失败: " + t.message)
+        }
+    }
+
+    private fun prefillCustom() {
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            if (customName.isEmpty()) customName = cfg.carrierName ?: ""
+            if (customShort.isEmpty()) customShort = cfg.operatorAlphaShort ?: ""
+            if (customMcc.isEmpty()) customMcc = cfg.mcc.toString()
+            if (customMnc.isEmpty()) customMnc = cfg.mnc.toString()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun applyCustomCarrier() {
+        val name = customName.trim()
+        if (name.isEmpty()) {
+            toast("请填写运营商名称")
+            return
+        }
+        val shortName = customShort.trim()
+        val mcc = parseInt(customMcc, 460)
+        val mnc = parseInt(customMnc, 0)
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            cfg.applyCustom(name, shortName, mcc, mnc)
+            FakeConfig.writeTo(outFile, cfg)
+            refreshNow()
+            toast("卡2 已切换为 " + cfg.carrierName + " (" + cfg.mcc + String.format("%02d", cfg.mnc) + ")")
+        } catch (t: Throwable) {
+            toast("写入失败: " + t.message)
+        }
+    }
+
+    private fun parseInt(s: String, def: Int): Int =
+        try {
+            s.trim().toInt()
+        } catch (t: Throwable) {
+            def
+        }
+
+    /** 检测设备：在工作线程里探测当前网关/常见管理地址/所填 URL，结果写回 detectText。 */
+    private fun startDetect() {
+        if (detecting) return
+        val target = urlText.trim()
+        val proto = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO) ?: MifiClient.PROTO_AUTO
+        val gw = NetUtil.gatewayIp(this)
+        detecting = true
+        detectText = "正在检测…（依次探测当前网关与常见管理地址，最多十几秒）"
+        Thread({
+            val res = try {
+                MifiClient.probe(target, proto, gw)
+            } catch (t: Throwable) {
+                null
+            }
+            mainHandler.post {
+                if (isFinishing) return@post
+                detecting = false
+                if (res != null && res.ok) {
+                    val msg = "检测成功：" + MifiClient.labelOf(res.protocol) + " @ " + res.host +
+                        " · " + (res.providerName ?: "运营商未知") +
+                        " · " + res.level + "/4 格" +
+                        (if (res.rsrp != 0) " · RSRP " + res.rsrp + " dBm" else "") +
+                        (if (res.networkType != null) " · " + res.networkType else "")
+                    detectText = msg
+                    toast("检测成功，可开始桥接")
+                } else {
+                    val raw = res?.raw ?: "检测异常"
+                    detectText = "未检测到可用设备：$raw\n请确认手机已连上随身 WiFi 热点；仍不行可把设备后台地址或接口 URL 填到上方，并手动选择协议。"
+                    toast("未检测到设备")
+                }
+            }
+        }, "FakeSim2Detect").start()
+    }
+
+    /** 检查 GitHub Release 最新版本（工作线程请求，结果更新 updateUi 并弹窗）。 */
+    private fun checkUpdate() {
+        if (updateUi is UpdateUi.Checking) return
+        updateUi = UpdateUi.Checking
+        Thread({
+            val r = UpdateChecker.latest()
+            mainHandler.post {
+                if (isFinishing) return@post
+                if (r == null || !r.ok) {
+                    updateUi = UpdateUi.Error(
+                        "检查失败：" + (if (r?.error != null) r.error else "网络异常") +
+                            "\n可点击下方 GitHub 仓库手动查看 Release。"
+                    )
+                    toast("检查更新失败，请检查网络")
+                    return@post
+                }
+                val shown = UpdateChecker.displayVersion(r.tag)
+                if (UpdateChecker.isNewer(r.tag, versionName)) {
+                    updateUi = UpdateUi.Found("发现新版本 $shown（当前 $versionName）")
+                    dialog = DialogState.Update(shown, r.apkUrl, r.pageUrl)
+                } else {
+                    updateUi = UpdateUi.Latest("已是最新版本（当前 $versionName，GitHub 最新 $shown）")
+                    toast("已是最新版本")
+                }
+            }
+        }, "FakeSim2Update").start()
+    }
+
+    private fun toggleBridge() {
+        Log.i("FakeSim2UI", "toggleBridge clicked, running=" + SignalBridgeService.running)
+        if (SignalBridgeService.running) {
+            stopService(Intent(this, SignalBridgeService::class.java))
+            SignalBridgeService.running = false
+            toast("桥接已停止")
+            refreshNow()
+            return
+        }
+        sp.edit()
+            .putString(SignalBridgeService.KEY_URL, urlText.trim())
+            .putBoolean(SignalBridgeService.KEY_FOLLOW_WIFI, snap.followWifi)
+            .putBoolean(SignalBridgeService.KEY_HIDE_OFFLINE, snap.hideOfflinePref)
+            .putBoolean(SignalBridgeService.KEY_AUTO_START, snap.autoStart)
+            .apply()
+        try {
+            val cfg = FakeConfig.loadFrom(outFile)
+            cfg.enabled = snap.enabled
+            FakeConfig.writeTo(outFile, cfg)
+        } catch (_: Throwable) {
+        }
+        val i = Intent(this, SignalBridgeService::class.java)
+        i.putExtra(SignalBridgeService.EXTRA_URL, urlText.trim())
+        startForegroundService(i)
+        toast("桥接已启动")
+        mainHandler.postDelayed({ refreshNow() }, 400L)
+    }
+
+    private fun openBatterySettings() {
+        try {
+            val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            i.data = Uri.parse("package:$packageName")
+            startActivity(i)
+        } catch (t: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (ignored: Throwable) {
+                toast("无法打开电池优化设置")
+            }
+        }
+    }
+
+    private fun fillGateway() {
+        val gw = NetUtil.gatewayIp(this)
+        if (gw == null) {
+            toast("当前未获取到网关，请确认已连接 WiFi")
+        } else {
+            urlText = gw
+            toast("已填入当前网关 $gw")
+        }
+    }
+
+    private fun friendlyAge(millis: Long): String {
+        val s = (millis.coerceAtLeast(0L)) / 1000L
+        return when {
+            s < 2 -> "刚刚"
+            s < 60 -> "$s 秒前"
+            s < 3600 -> "${s / 60} 分钟前"
+            else -> "${s / 3600} 小时前"
+        }
+    }
+
+    // ================================================================ compose
+
+    @Suppress("DEPRECATION")
+    @Composable
+    private fun SystemBarsEffect(isDark: Boolean) {
+        val view = LocalView.current
+        if (!view.isInEditMode) {
+            SideEffect {
+                val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
+
+    @Composable
+    private fun DashboardScreen() {
+        val bgBackdrop = rememberLayerBackdrop()
+        val pageBackdrop = rememberLayerBackdrop()
+        val listState = rememberLazyListState()
+        var topBarHeightPx by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val configuration = LocalConfiguration.current
+        val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
+
+        LaunchedEffect(selectedTab) {
+            listState.scrollToItem(0)
+        }
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { _ ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(pageBackdrop)
+                ) {
+                    PageBackground(bgBackdrop)
+                    val topPad = with(density) { topBarHeightPx.toDp() }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = if (isLandscape) 98.dp else 18.dp,
+                            end = 18.dp,
+                            top = if (topBarHeightPx > 0) topPad + 8.dp else 104.dp,
+                            bottom = if (isLandscape) navBottom + 24.dp else navBottom + 104.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "hero") { HeroCard(bgBackdrop) }
+                        when (selectedTab) {
+                            0 -> mappingTab(pageBackdrop)
+                            1 -> statusTab(pageBackdrop)
+                            else -> aboutTab(pageBackdrop)
+                        }
+                    }
+                }
+                GlassTopAppBar(
+                    title = "随身 WiFi 信号映射",
+                    subtitle = "FakeSim2 · v$versionName",
+                    expandable = false,
+                    progressiveBlur = true,
+                    backdrop = pageBackdrop,
+                    isContentScrolled = listState.canScrollBackward,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { topBarHeightPx = it.height }
+                )
+                FloatingDock(
+                    backdrop = pageBackdrop,
+                    selectedIndex = selectedTab,
+                    vertical = isLandscape,
+                    onSelect = { selectedTab = it },
+                    modifier = if (isLandscape) {
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+                            .padding(start = 10.dp)
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = navBottom + 10.dp)
+                    }
+                )
+                AppDialogHost(pageBackdrop)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- background
+
+    @Composable
+    private fun PageBackground(backdrop: LayerBackdrop) {
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        val background = MiuixTheme.colorScheme.background
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .drawBehind {
+                    drawRect(background)
+                    if (isDark) {
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF0B0E15), Color(0xFF11152A), Color(0xFF0C1018))
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0x993482FF), Color(0x003482FF)),
+                                center = Offset(size.width * 0.86f, size.height * 0.10f),
+                                radius = size.width * 0.95f
+                            ),
+                            radius = size.width * 0.95f,
+                            center = Offset(size.width * 0.86f, size.height * 0.10f)
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0x777C5CFC), Color(0x007C5CFC)),
+                                center = Offset(size.width * 0.02f, size.height * 0.40f),
+                                radius = size.width * 0.92f
+                            ),
+                            radius = size.width * 0.92f,
+                            center = Offset(size.width * 0.02f, size.height * 0.40f)
+                        )
+                    } else {
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFEDF3FF), Color(0xFFF5F2FF), Color(0xFFF4F6FB))
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0xB35C9CFF), Color(0x005C9CFF)),
+                                center = Offset(size.width * 0.90f, size.height * 0.07f),
+                                radius = size.width * 0.95f
+                            ),
+                            radius = size.width * 0.95f,
+                            center = Offset(size.width * 0.90f, size.height * 0.07f)
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0x998A6CFF), Color(0x008A6CFF)),
+                                center = Offset(size.width * 0.0f, size.height * 0.42f),
+                                radius = size.width * 0.95f
+                            ),
+                            radius = size.width * 0.95f,
+                            center = Offset(size.width * 0.0f, size.height * 0.42f)
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0x66FF9EC4), Color(0x00FF9EC4)),
+                                center = Offset(size.width * 0.78f, size.height * 0.64f),
+                                radius = size.width * 0.72f
+                            ),
+                            radius = size.width * 0.72f,
+                            center = Offset(size.width * 0.78f, size.height * 0.64f)
+                        )
+                    }
+                }
+        )
+    }
+
+    // ------------------------------------------------------------- floating dock
+
+    @Composable
+    private fun FloatingDock(
+        backdrop: LayerBackdrop,
+        selectedIndex: Int,
+        vertical: Boolean,
+        onSelect: (Int) -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val shape = remember { GlassShape(32.dp) }
+        val selectedFill = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.055f)
+
+        val items: @Composable () -> Unit = {
+            DOCK_TABS.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val tint = if (selected) onSurface else onSurface.copy(alpha = 0.55f)
+                Column(
+                    modifier = Modifier
+                        .size(width = 96.dp, height = 56.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .then(if (selected) Modifier.background(selectedFill) else Modifier)
+                        .clickable { onSelect(index) }
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    DockGlyph(index = index, color = tint, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = label,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = tint,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = modifier
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = true
+                )
+                .clip(shape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            if (vertical) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { items() }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) { items() }
+            }
+        }
+    }
+
+    @Composable
+    private fun DockGlyph(index: Int, color: Color, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val unit = size.minDimension / 24f
+            when (index) {
+                0 -> {
+                    // 映射：四格信号柱
+                    val stroke = 3.2f * unit
+                    val heights = floatArrayOf(6f, 10f, 14f, 18f)
+                    val xs = floatArrayOf(5.2f, 9.8f, 14.4f, 19f)
+                    for (i in 0..3) {
+                        val x = xs[i] * unit
+                        drawLine(
+                            color = color,
+                            start = Offset(x, 21.5f * unit - heights[i] * unit),
+                            end = Offset(x, 21.5f * unit),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                1 -> {
+                    // 状态：心电脉冲
+                    val path = Path().apply {
+                        moveTo(2f * unit, 13f * unit)
+                        lineTo(7f * unit, 13f * unit)
+                        lineTo(10f * unit, 6.5f * unit)
+                        lineTo(14f * unit, 18f * unit)
+                        lineTo(17f * unit, 10.5f * unit)
+                        lineTo(22f * unit, 10.5f * unit)
+                    }
+                    drawPath(
+                        path = path,
+                        color = color,
+                        style = Stroke(width = 2.2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                else -> {
+                    // 关于：信息圆圈
+                    drawCircle(
+                        color = color,
+                        radius = 9.2f * unit,
+                        center = Offset(12f * unit, 12f * unit),
+                        style = Stroke(width = 2.0f * unit)
+                    )
+                    drawCircle(color = color, radius = 1.5f * unit, center = Offset(12f * unit, 7.8f * unit))
+                    drawLine(
+                        color = color,
+                        start = Offset(12f * unit, 11.2f * unit),
+                        end = Offset(12f * unit, 16.6f * unit),
+                        strokeWidth = 2.0f * unit,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- hero card
+
+    private enum class StatusLevel { OK, WARN, ERROR, IDLE }
+
+    @Composable
+    private fun isDarkTheme(): Boolean = MiuixTheme.colorScheme.background.luminance() < 0.5f
+
+    @Composable
+    private fun StatusLevel.color(): Color {
+        val dark = isDarkTheme()
+        return when (this) {
+            StatusLevel.OK -> if (dark) Color(0xFF5BD693) else Color(0xFF34C759)
+            StatusLevel.WARN -> if (dark) Color(0xFFFFC44D) else Color(0xFFFFB020)
+            StatusLevel.ERROR -> if (dark) Color(0xFFFF6B60) else Color(0xFFFF453A)
+            StatusLevel.IDLE -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+        }
+    }
+
+    @Composable
+    private fun BrandGlyph(modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF3B7CFF), Color(0xFF8A5CF6))))
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(9.dp)) {
+                val w = size.width
+                val h = size.height
+                val gap = w * 0.10f
+                val bw = (w - gap * 3) / 4f
+                val radius = CornerRadius(bw * 0.42f, bw * 0.42f)
+                val heights = floatArrayOf(0.38f, 0.56f, 0.78f, 1.0f)
+                for (i in 0..3) {
+                    val bh = h * heights[i]
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(i * (bw + gap), h - bh),
+                        size = Size(bw, bh),
+                        cornerRadius = radius
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HeroCard(backdrop: LayerBackdrop) {
+        val isDark = isDarkTheme()
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val secondary = onSurface.copy(alpha = 0.68f)
+        val shape = remember { GlassShape(28.dp) }
+        val s = snap
+        // 读取 nowTick，保证「x 秒前」随秒刷新
+        val now = nowTick
+
+        val running = s.running
+        val online = running && s.lastOk
+        val level = when {
+            !running -> StatusLevel.IDLE
+            online -> StatusLevel.OK
+            s.hideWhenOffline -> StatusLevel.IDLE
+            else -> StatusLevel.WARN
+        }
+        val line1 = when {
+            !running -> "桥接未启动"
+            online -> "${s.carrierName} · 在线"
+            s.hideWhenOffline -> "${s.carrierName} · 已隐藏"
+            else -> "${s.carrierName} · 无服务"
+        }
+        val line2 = when {
+            !running -> "卡2 待命中 · 点按查看运行状态"
+            online -> "卡2 · 槽位 ${s.fakeSlotIndex} · subId ${s.fakeSubId} · 信号 ${s.signalLevel}/4"
+            s.hideWhenOffline -> "断连时隐藏卡2（像未插卡），不显示无服务"
+            else -> "已保留卡2 并显示无服务"
+        }
+        val line3 = if (s.lastTime <= 0L) "尚未轮询" else "轮询更新于 ${friendlyAge(now - s.lastTime)}"
+        val netText = when {
+            s.networkType.equals("NR", true) || s.networkType.contains("5G", true) -> "5G"
+            s.networkType.equals("LTE", true) || s.networkType.contains("4G", true) -> "4G"
+            s.networkType.isBlank() -> "—"
+            else -> s.networkType
+        }
+        val statLevel = when {
+            online -> "${s.signalLevel}/4"
+            !running -> "—"
+            else -> "0/4"
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = true
+                )
+                .clip(shape)
+                .clickable { selectedTab = 1 }
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BrandGlyph(modifier = Modifier.size(42.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .background(level.color(), CircleShape)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = line1,
+                                style = MiuixTheme.textStyles.headline2,
+                                color = onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = line2,
+                            style = MiuixTheme.textStyles.body2,
+                            color = secondary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 16.dp),
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = line3,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = secondary.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 16.dp),
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    HeroStat("信号格", statLevel, onSurface, secondary, Modifier.weight(1f))
+                    HeroStat("网络制式", netText, onSurface, secondary, Modifier.weight(1f))
+                    HeroStat("轮询间隔", "${s.intervalMs / 1000}s", onSurface, secondary, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HeroStat(
+        label: String,
+        value: String,
+        valueColor: Color,
+        labelColor: Color,
+        modifier: Modifier = Modifier
+    ) {
+        Column(modifier = modifier) {
+            Text(
+                text = value,
+                style = MiuixTheme.textStyles.title1,
+                color = valueColor,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                color = labelColor,
+                maxLines = 1
+            )
+        }
+    }
+
+    // ------------------------------------------------------------- tabs
+
+    private fun LazyListScope.mappingTab(backdrop: LayerBackdrop) {
+        item(key = "warn_banner") { WarningCard(backdrop) }
+
+        item(key = "title_card2") { SectionHeader("卡2 显示") }
+        item(key = "card_card2") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    SettingSwitchRow(
+                        title = "启用卡2 伪装",
+                        summary = "关闭后状态栏恢复为只有真实 SIM 卡",
+                        checked = snap.enabled,
+                        onCheckedChange = { setEnabled(it) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        BlockTitle(
+                            title = "运营商预设",
+                            summary = "随身 WiFi 换卡时，桥接会根据接口自动切换；也可手动指定"
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CarrierChip("中国移动", FakeConfig.CARRIER_CMCC, Modifier.weight(1f))
+                            CarrierChip("中国联通", FakeConfig.CARRIER_CUCC, Modifier.weight(1f))
+                            CarrierChip("中国电信", FakeConfig.CARRIER_CTCC, Modifier.weight(1f))
+                            CarrierChip("中国广电", FakeConfig.CARRIER_CBN, Modifier.weight(1f))
+                            OptionChip(
+                                text = "自定义",
+                                selected = showCustom || snap.carrierKey == FakeConfig.CARRIER_CUSTOM,
+                                modifier = Modifier.weight(1f),
+                                onClick = { selectCarrier(FakeConfig.CARRIER_CUSTOM) }
+                            )
+                        }
+                        if (showCustom) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InputBox(
+                                    value = customName,
+                                    onValueChange = { customName = it },
+                                    placeholder = "运营商名称，如 Vodafone",
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                                InputBox(
+                                    value = customShort,
+                                    onValueChange = { customShort = it },
+                                    placeholder = "简称，如 VF",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                InputBox(
+                                    value = customMcc,
+                                    onValueChange = { customMcc = it },
+                                    placeholder = "MCC，如 460",
+                                    modifier = Modifier.weight(1f),
+                                    keyboardType = KeyboardType.Number
+                                )
+                                InputBox(
+                                    value = customMnc,
+                                    onValueChange = { customMnc = it },
+                                    placeholder = "MNC，如 00",
+                                    modifier = Modifier.weight(1f),
+                                    keyboardType = KeyboardType.Number
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            GlassActionButton(
+                                text = "应用自定义运营商",
+                                backdrop = backdrop,
+                                accent = MiuixTheme.colorScheme.primary,
+                                enabled = customName.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { applyCustomCarrier() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "title_conn") { SectionHeader("随身 WiFi 连接") }
+        item(key = "card_conn") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    SettingSwitchRow(
+                        title = "跟随 WiFi / 设备状态",
+                        summary = "未连 WiFi 或随身 WiFi 不可达时，卡2 立即显示无服务",
+                        checked = snap.followWifi,
+                        onCheckedChange = { setFollowWifi(it) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    SettingSwitchRow(
+                        title = "断连时隐藏卡2（像未插卡）",
+                        summary = "断开 WiFi 或随身 WiFi 不可达时直接去掉第二组信号，不显示无服务",
+                        checked = snap.hideOfflinePref,
+                        onCheckedChange = { setHideWhenOffline(it) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        BlockTitle(
+                            title = "设备类型 / 接口协议",
+                            summary = "默认自动识别；识别不到时可手动指定（华为设备需免登录固件才可直读）"
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ProtoChip("自动识别", MifiClient.PROTO_AUTO, Modifier.weight(1f))
+                            ProtoChip("中兴 goform", MifiClient.PROTO_ZTE, Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ProtoChip("华为 HiLink", MifiClient.PROTO_HUAWEI, Modifier.weight(1f))
+                            ProtoChip("通用接口", MifiClient.PROTO_GENERIC, Modifier.weight(1f))
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        BlockTitle(title = "轮询间隔", summary = null)
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OptionChip("1 秒", snap.intervalMs == 1000L, Modifier.weight(1f)) { setInterval(1000L) }
+                            OptionChip("2 秒", snap.intervalMs == 2000L, Modifier.weight(1f)) { setInterval(2000L) }
+                            OptionChip("5 秒", snap.intervalMs == 5000L, Modifier.weight(1f)) { setInterval(5000L) }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        BlockTitle(
+                            title = "设备地址 / 接口 URL",
+                            summary = "手机先连上随身 WiFi 的热点。留空自动探测当前网关与常见管理地址（192.168.0.1 / 192.168.8.1 / 192.168.1.1 等）；也可填 IP 或完整 URL"
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        InputBox(
+                            value = urlText,
+                            onValueChange = { urlText = it },
+                            placeholder = "留空自动识别，或填 192.168.8.1 / http://…",
+                            keyboardType = KeyboardType.Uri
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PillAction(text = "填入当前网关", onClick = { fillGateway() })
+                            Spacer(Modifier.width(8.dp))
+                            PillAction(
+                                text = if (detecting) "检测中…" else "检测设备",
+                                onClick = { startDetect() },
+                                enabled = !detecting
+                            )
+                        }
+                        if (detectText.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = detectText,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+
+                    SettingSwitchRow(
+                        title = "开机自启桥接",
+                        summary = "开机后自动恢复卡2 信号同步",
+                        checked = snap.autoStart,
+                        onCheckedChange = { setAutoStart(it) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openBatterySettings() }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "后台保活",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "将本应用加入电池优化白名单，防止桥接被系统清理",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip("去设置")
+                    }
+                }
+            }
+        }
+
+        item(key = "bridge_action") {
+            BridgeActionButton(backdrop)
+        }
+    }
+
+    private fun LazyListScope.statusTab(backdrop: LayerBackdrop) {
+        item(key = "title_status") {
+            SectionHeaderWithAction("运行状态", "刷新") {
+                refreshNow()
+                toast("已刷新")
+            }
+        }
+        item(key = "card_status") {
+            GlassCardBox(backdrop) {
+                val s = snap
+                val now = nowTick
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text(
+                        text = "桥接服务",
+                        style = MiuixTheme.textStyles.headline2,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (s.running) "运行中" else "未运行",
+                        style = MiuixTheme.textStyles.body2,
+                        color = if (s.running) StatusLevel.OK.color() else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "当前结果",
+                        style = MiuixTheme.textStyles.headline2,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = s.lastStatus,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    StatusInfoRow(
+                        label = "WiFi",
+                        value = if (s.wifiConnected) "已连接" + (s.gateway?.let { "，网关 $it" } ?: "") else "未连接"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    StatusInfoRow(
+                        label = "最近轮询",
+                        value = if (s.lastTime <= 0L) "尚未轮询" else friendlyAge(now - s.lastTime)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    StatusInfoRow(label = "当前运营商", value = "${s.carrierName} (${s.mcc}${String.format("%02d", s.mnc)})")
+                }
+            }
+        }
+        item(key = "title_raw") { SectionHeader("调试信息") }
+        item(key = "card_raw") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text(
+                        text = "接口最近返回",
+                        style = MiuixTheme.textStyles.headline2,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = snap.lastRaw.ifEmpty { "暂无原始返回" },
+                            style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "配置文件：" + outFile.absolutePath,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun LazyListScope.aboutTab(backdrop: LayerBackdrop) {
+        item(key = "title_about") { SectionHeader("关于与更新") }
+        item(key = "card_about") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    val checking = updateUi is UpdateUi.Checking
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !checking) { checkUpdate() }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "当前版本 v$versionName",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "从 GitHub Release 检查最新版本",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip(if (checking) "检查中…" else "检查更新")
+                    }
+                    when (val u = updateUi) {
+                        is UpdateUi.Found -> UpdateMessage(u.text, chipAccent())
+                        is UpdateUi.Latest -> UpdateMessage(u.text, StatusLevel.OK.color())
+                        is UpdateUi.Error -> UpdateMessage(u.text, StatusLevel.WARN.color())
+                        else -> Unit
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openUrl(UpdateChecker.RELEASES_URL) }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "GitHub 仓库 / Release",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "github.com/" + UpdateChecker.REPO,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip("打开")
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { dialog = DialogState.Disclaimer(false) }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "兼容性提示",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "仅在中兴 U30 Pro（原厂固件）上完成实机测试，其它机型与设备请自测",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip("查看")
+                    }
+                }
+            }
+        }
+        item(key = "footer_about") {
+            Text(
+                text = "仅修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据，数据仍走 WiFi。\n仅在中兴 U30 Pro 上实测，其它机型与设备请自测。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.48f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, start = 8.dp, end = 8.dp)
+            )
+        }
+    }
+
+    // ------------------------------------------------------------- cards & rows
+
+    @Composable
+    private fun chipAccent(): Color = if (isDarkTheme()) Color(0xFF7EA9FF) else Color(0xFF3482FF)
+
+    @Composable
+    private fun SectionHeader(text: String) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+            modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 1.dp)
+        )
+    }
+
+    @Composable
+    private fun SectionHeaderWithAction(
+        text: String,
+        actionText: String,
+        actionEnabled: Boolean = true,
+        onAction: () -> Unit
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 1.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                modifier = Modifier.weight(1f)
+            )
+            PillAction(text = actionText, onClick = onAction, enabled = actionEnabled)
+        }
+    }
+
+    @Composable
+    private fun PillAction(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+        val accent = chipAccent()
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = if (enabled) 0.12f else 0.06f))
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1,
+                color = accent.copy(alpha = if (enabled) 1f else 0.45f),
+                maxLines = 1
+            )
+        }
+    }
+
+    @Composable
+    private fun SelectorChip(text: String) {
+        val accent = chipAccent()
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.12f))
+                .padding(horizontal = 11.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1,
+                color = accent,
+                maxLines = 1
+            )
+        }
+    }
+
+    @Composable
+    private fun GlassCardBox(backdrop: LayerBackdrop, content: @Composable ColumnScope.() -> Unit) {
+        val isDark = isDarkTheme()
+        val shape = remember { GlassShape(24.dp) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = true
+                )
+                .clip(shape),
+            content = content
+        )
+    }
+
+    @Composable
+    private fun GlassActionButton(
+        text: String,
+        backdrop: LayerBackdrop,
+        modifier: Modifier = Modifier,
+        accent: Color? = null,
+        enabled: Boolean = true,
+        heightDp: Int = 48,
+        onClick: () -> Unit
+    ) {
+        val isDark = isDarkTheme()
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val shape = RoundedCornerShape(18.dp)
+        val background = accent ?: if (isDark) Color(0xFF2E2E30) else Color(0xFFE0E0E3)
+        Box(
+            modifier = modifier
+                .height(heightDp.dp)
+                .clip(shape)
+                .then(
+                    if (accent == null) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = onSurface.copy(alpha = if (isDark) 0.14f else 0.10f),
+                            shape = shape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .background(background.copy(alpha = if (enabled) 1f else 0.5f))
+                .clickable(enabled = enabled) { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
+                color = if (accent != null) {
+                    Color.White.copy(alpha = if (enabled) 0.98f else 0.7f)
+                } else {
+                    onSurface.copy(alpha = if (enabled) 0.9f else 0.4f)
+                }
+            )
+        }
+    }
+
+    @Composable
+    private fun BridgeActionButton(backdrop: LayerBackdrop) {
+        val running = snap.running
+        val accent = if (running) null else MiuixTheme.colorScheme.primary
+        GlassActionButton(
+            text = if (running) "停止桥接" else "开始桥接",
+            backdrop = backdrop,
+            accent = accent,
+            heightDp = 52,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { toggleBridge() }
+        )
+    }
+
+    @Composable
+    private fun BlockTitle(title: String, summary: String?) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.headline2,
+            color = MiuixTheme.colorScheme.onSurface
+        )
+        if (!summary.isNullOrEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = summary,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            )
+        }
+    }
+
+    @Composable
+    private fun SettingSwitchRow(
+        title: String,
+        summary: String,
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit,
+        enabled: Boolean = true
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 15.dp)
+                .alpha(if (enabled) 1f else 0.45f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.headline2,
+                    color = MiuixTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = summary,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled
+            )
+        }
+    }
+
+    @Composable
+    private fun StatusInfoRow(label: String, value: String) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                modifier = Modifier.width(84.dp)
+            )
+            Text(
+                text = value,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    @Composable
+    private fun UpdateMessage(text: String, color: Color) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = color,
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp)
+        )
+    }
+
+    @Composable
+    private fun OptionChip(
+        text: String,
+        selected: Boolean,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit
+    ) {
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val selectedBg = if (isDarkTheme()) Color(0xFF3E7BFA) else Color(0xFF3482FF)
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected) selectedBg else onSurface.copy(alpha = 0.06f))
+                .clickable { onClick() }
+                .padding(horizontal = 2.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = if (selected) Color.White else onSurface.copy(alpha = 0.82f),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
+    @Composable
+    private fun CarrierChip(text: String, key: String, modifier: Modifier = Modifier) {
+        OptionChip(
+            text = text,
+            selected = snap.carrierKey == key,
+            modifier = modifier,
+            onClick = { selectCarrier(key) }
+        )
+    }
+
+    @Composable
+    private fun ProtoChip(text: String, key: String, modifier: Modifier = Modifier) {
+        OptionChip(
+            text = text,
+            selected = snap.protocol == key,
+            modifier = modifier,
+            onClick = { setProtocol(key) }
+        )
+    }
+
+    @Composable
+    private fun InputBox(
+        value: String,
+        onValueChange: (String) -> Unit,
+        placeholder: String,
+        modifier: Modifier = Modifier,
+        keyboardType: KeyboardType = KeyboardType.Text
+    ) {
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(onSurface.copy(alpha = 0.06f))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                textStyle = MiuixTheme.textStyles.body1.copy(color = onSurface),
+                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MiuixTheme.textStyles.body1,
+                                color = onSurface.copy(alpha = 0.4f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
+            )
+        }
+    }
+
+    @Composable
+    private fun WarningCard(backdrop: LayerBackdrop) {
+        val orange = if (isDarkTheme()) Color(0xFFFFC44D) else Color(0xFFFF9F0A)
+        GlassCardBox(backdrop) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { dialog = DialogState.Disclaimer(false) }
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(orange.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    WarningGlyph(color = orange, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "兼容性提示",
+                        style = MiuixTheme.textStyles.headline2,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "仅在中兴 U30 Pro（原厂固件）上完成实机测试，其它随身 WiFi 设备与其它机型/系统版本请自行测试",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                ChevronRightGlyph(color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.36f))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- glyphs
+
+    @Composable
+    private fun WarningGlyph(color: Color, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val path = Path().apply {
+                moveTo(size.width * 0.5f, size.height * 0.12f)
+                lineTo(size.width * 0.94f, size.height * 0.86f)
+                lineTo(size.width * 0.06f, size.height * 0.86f)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.5f, size.height * 0.38f),
+                end = Offset(size.width * 0.5f, size.height * 0.6f),
+                strokeWidth = 1.8.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = color, radius = 1.1.dp.toPx(), center = Offset(size.width * 0.5f, size.height * 0.73f))
+        }
+    }
+
+    @Composable
+    private fun ChevronRightGlyph(color: Color) {
+        Canvas(modifier = Modifier.size(18.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.34f, size.height * 0.22f)
+                lineTo(size.width * 0.66f, size.height * 0.5f)
+                lineTo(size.width * 0.34f, size.height * 0.78f)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+
+    // ------------------------------------------------------------- dialogs
+
+    @Composable
+    private fun AppDialogHost(backdrop: LayerBackdrop) {
+        when (val current = dialog) {
+            null -> Unit
+            is DialogState.Disclaimer -> GlassDialog(
+                title = "兼容性提示",
+                show = true,
+                backdrop = backdrop,
+                onDismissRequest = { dialog = null }
+            ) {
+                val configuration = LocalConfiguration.current
+                val maxBodyHeight = if (configuration.screenHeightDp < 480) 96.dp else 260.dp
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = maxBodyHeight)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = "本模块目前仅在中兴 U30 Pro（原厂固件）+ 澎湃 OS 4 上完成实机测试。\n\n" +
+                                "其它随身 WiFi 设备（华为、TP-Link、刷了 OpenWrt 的设备等）与其它机型、系统版本均为理论兼容，未经验证，请自行测试；" +
+                                "遇到不工作的情况可查看「运行状态」与 GitHub 说明。\n\n" +
+                                "本模块只修改状态栏显示与系统 API，不提供真实通话、短信或蜂窝数据。",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { dialog = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Text("我知道了")
+                    }
+                    if (current.withSkip) {
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(
+                            text = "不再提示",
+                            onClick = {
+                                sp.edit().putString(KEY_DISCLAIMER_SKIP_VERSION, versionName).apply()
+                                dialog = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            is DialogState.Update -> GlassDialog(
+                title = "发现新版本 ${current.version}",
+                summary = "当前版本：$versionName\n最新版本：${current.version}\n\n是否前往 GitHub Release 下载更新？",
+                show = true,
+                backdrop = backdrop,
+                onDismissRequest = { dialog = null }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val target = if (!current.apkUrl.isNullOrEmpty()) current.apkUrl else current.pageUrl
+                    Button(
+                        onClick = {
+                            dialog = null
+                            openUrl(target)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Text("去下载")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = {
+                            dialog = null
+                            openUrl(current.pageUrl)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Release 页面")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        text = "稍后",
+                        onClick = { dialog = null },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val KEY_DISCLAIMER_SKIP_VERSION = "disclaimer_skip_version"
+        private val DOCK_TABS = listOf("映射", "状态", "关于")
+    }
+}

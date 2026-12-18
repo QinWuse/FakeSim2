@@ -59,12 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
     private var detectText by mutableStateOf("")
 
     private var updateUi by mutableStateOf<UpdateUi>(UpdateUi.Idle)
+    private var warnCardVisible by mutableStateOf(true)
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -194,6 +197,7 @@ class MainActivity : ComponentActivity() {
             "0.0.0"
         }
         urlText = sp.getString(SignalBridgeService.KEY_URL, "") ?: ""
+        warnCardVisible = sp.getString(KEY_WARN_CARD_HIDDEN_VERSION, "") != versionName
         snap = readSnapshot()
         setContent {
             MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.System) }) {
@@ -900,15 +904,7 @@ class MainActivity : ComponentActivity() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = shape,
-                    style = GlassDefaults.style(isDark),
-                    material = GlassMaterials.puredThinGlass(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shading = true
-                )
-                .clip(shape)
+                .panelSurface(shape)
                 .clickable { selectedTab = 1 }
                 .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
@@ -990,7 +986,9 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------- tabs
 
     private fun LazyListScope.mappingTab(backdrop: LayerBackdrop) {
-        item(key = "warn_banner") { WarningCard(backdrop) }
+        if (warnCardVisible) {
+            item(key = "warn_banner") { WarningCard(backdrop) }
+        }
 
         item(key = "title_card2") { SectionHeader("卡2 显示") }
         item(key = "card_card2") {
@@ -1478,22 +1476,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 功能卡片底色：浅色模式纯白，深色模式深灰；配合细描边与柔和投影。 */
+    @Composable
+    private fun Modifier.panelSurface(shape: Shape): Modifier {
+        val dark = isDarkTheme()
+        val bg = if (dark) Color(0xFF1B1B1D) else Color.White
+        val stroke = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+        var m = this
+        if (!dark) m = m.shadow(8.dp, shape, clip = false)
+        return m
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, stroke, shape)
+    }
+
     @Composable
     private fun GlassCardBox(backdrop: LayerBackdrop, content: @Composable ColumnScope.() -> Unit) {
-        val isDark = isDarkTheme()
-        val shape = remember { GlassShape(24.dp) }
+        val shape = remember { RoundedCornerShape(24.dp) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = shape,
-                    style = GlassDefaults.style(isDark),
-                    material = GlassMaterials.puredThinGlass(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shading = true
-                )
-                .clip(shape),
+                .panelSurface(shape),
             content = content
         )
     }
@@ -1734,41 +1737,81 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun WarningCard(backdrop: LayerBackdrop) {
-        val orange = if (isDarkTheme()) Color(0xFFFFC44D) else Color(0xFFFF9F0A)
-        GlassCardBox(backdrop) {
-            Row(
+        val dark = isDarkTheme()
+        val orange = if (dark) Color(0xFFFFC44D) else Color(0xFFFF9F0A)
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val shape = remember { RoundedCornerShape(24.dp) }
+        val bg = if (dark) Color(0xFF1B1B1D).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.58f)
+        val stroke = orange.copy(alpha = if (dark) 0.42f else 0.36f)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(bg)
+                .border(1.dp, stroke, shape)
+                .clickable { dialog = DialogState.Disclaimer(false) }
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { dialog = DialogState.Disclaimer(false) }
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(orange.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(orange.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    WarningGlyph(color = orange, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "兼容性提示",
-                        style = MiuixTheme.textStyles.headline2,
-                        color = MiuixTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "仅在中兴 U30 Pro（原厂固件）上完成实机测试，其它随身 WiFi 设备与其它机型/系统版本请自行测试",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                ChevronRightGlyph(color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.36f))
+                WarningGlyph(color = orange, modifier = Modifier.size(20.dp))
             }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "兼容性提示",
+                    style = MiuixTheme.textStyles.headline2,
+                    color = onSurface
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "仅在中兴 U30 Pro（原厂固件）上完成实机测试，其它随身 WiFi 设备与其它机型/系统版本请自行测试",
+                    style = MiuixTheme.textStyles.body2,
+                    color = onSurface.copy(alpha = 0.62f)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(onSurface.copy(alpha = 0.06f))
+                    .clickable {
+                        warnCardVisible = false
+                        sp.edit().putString(KEY_WARN_CARD_HIDDEN_VERSION, versionName).apply()
+                        toast("已隐藏提示，可在「关于」页再次查看")
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                CloseGlyph(color = onSurface.copy(alpha = 0.58f), modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun CloseGlyph(color: Color, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
+            val stroke = 1.9.dp.toPx()
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.18f, size.height * 0.18f),
+                end = Offset(size.width * 0.82f, size.height * 0.82f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.82f, size.height * 0.18f),
+                end = Offset(size.width * 0.18f, size.height * 0.82f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
         }
     }
 
@@ -1859,6 +1902,7 @@ class MainActivity : ComponentActivity() {
                             text = "不再提示",
                             onClick = {
                                 sp.edit().putString(KEY_DISCLAIMER_SKIP_VERSION, versionName).apply()
+                                warnCardVisible = false
                                 dialog = null
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -1908,6 +1952,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_DISCLAIMER_SKIP_VERSION = "disclaimer_skip_version"
+        private const val KEY_WARN_CARD_HIDDEN_VERSION = "warn_card_hidden_version"
         private val DOCK_TABS = listOf("映射", "状态", "关于")
     }
 }

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -107,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.qinwuse.fakesim2.FakeConfig
 import kotlinx.coroutines.coroutineScope
@@ -221,6 +223,9 @@ class MainActivity : ComponentActivity() {
     private var detectText by mutableStateOf("")
 
     private var updateUi by mutableStateOf<UpdateUi>(UpdateUi.Idle)
+    private var updateDownloading by mutableStateOf(false)
+    private var updateProgress by mutableFloatStateOf(0f)
+    private var pendingUpdate by mutableStateOf<DialogState.Update?>(null)
     private var warnCardVisible by mutableStateOf(true)
 
     private val ticker = object : Runnable {
@@ -256,6 +261,10 @@ class MainActivity : ComponentActivity() {
         // 仅在首次进入时提示，旋转屏幕等重建 Activity 不重复弹出
         if (savedInstanceState == null) {
             mainHandler.postDelayed({ showDisclaimerIfNeeded() }, 350L)
+            // 启动时静默检查更新，有新版再弹提示；若已有弹窗则排队等它关闭后显示
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) checkUpdate(manual = false)
+            }, 1400L)
         }
     }
 
@@ -563,35 +572,121 @@ class MainActivity : ComponentActivity() {
     }
 
     /** 检查 GitHub Release 最新版本（工作线程请求，结果更新 updateUi 并弹窗）。 */
-    private fun checkUpdate() {
+    private fun checkUpdate(manual: Boolean = true) {
         if (updateUi is UpdateUi.Checking) return
         updateUi = UpdateUi.Checking
         Thread({
             val r = UpdateChecker.latest()
             mainHandler.post {
-                if (isFinishing) return@post
+                if (isFinishing || isDestroyed) return@post
                 if (r == null || !r.ok) {
-                    updateUi = UpdateUi.Error(
-                        "检查失败：" + (if (r?.error != null) r.error else "网络异常") +
-                            "\n可点击下方 GitHub 仓库手动查看 Release。"
-                    )
-                    toast("检查更新失败，请检查网络")
+                    if (manual) {
+                        updateUi = UpdateUi.Error(
+                            "检查失败：" + (if (r?.error != null) r.error else "网络异常") +
+                                "\n请检查网络后重试"
+                        )
+                        toast("检查更新失败，请检查网络")
+                    } else {
+                        updateUi = UpdateUi.Idle
+                        Log.w("FakeSim2Update", "auto check failed: " + r?.error)
+                    }
                     return@post
                 }
                 val shown = UpdateChecker.displayVersion(r.tag)
                 if (UpdateChecker.isNewer(r.tag, versionName)) {
                     updateUi = UpdateUi.Found("发现新版本 $shown（当前 $versionName）")
-                    dialog = DialogState.Update(shown, r.apkUrl, r.pageUrl)
+                    val info = DialogState.Update(shown, r.apkUrl, r.pageUrl)
+                    if (dialog == null) dialog = info else pendingUpdate = info
                 } else {
                     val same = shown == versionName
                     updateUi = UpdateUi.Latest(
                         if (same) "已是最新版本（$versionName）"
                         else "当前版本 $versionName 高于 GitHub 最新 $shown"
                     )
-                    toast("已是最新版本")
+                    if (manual) toast("已是最新版本")
                 }
             }
         }, "FakeSim2Update").start()
+    }
+
+    /** 在应用内下载新版 APK，完成后调起系统安装器。 */
+    private fun startUpdateDownload(info: DialogState.Update) {
+        val url = info.apkUrl
+        if (url.isNullOrBlank()) {
+            dialog = null
+            openUrl(info.pageUrl)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            toast("请先允许安装未知应用，然后返回重试")
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (error: Throwable) {
+                toast("无法打开安装权限设置：${error.message ?: error}")
+            }
+            return
+        }
+        if (updateDownloading) return
+        val dir = File(cacheDir, "updates")
+        if (dir.exists()) dir.listFiles()?.forEach { it.delete() } else dir.mkdirs()
+        val destination = File(dir, "FakeSim2-update.apk")
+        updateDownloading = true
+        updateProgress = 0f
+        UpdateDownloader.downloadAsync(url, destination, { downloaded, total ->
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                updateProgress = if (total > 0L) {
+                    (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                } else if (downloaded > 0L) {
+                    (updateProgress + 0.02f).coerceAtMost(0.95f)
+                } else {
+                    updateProgress
+                }
+            }
+        }) { file, error ->
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                updateDownloading = false
+                if (error != null || file == null) {
+                    Log.w("FakeSim2Update", "update download failed: $error")
+                    toast("下载更新失败：${error ?: "未知错误"}")
+                    return@post
+                }
+                updateProgress = 1f
+                dialog = null
+                toast("下载完成，正在打开安装界面")
+                installApkFile(file)
+            }
+        }
+    }
+
+    private fun installApkFile(file: File) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                toast("请先允许安装未知应用，然后重试")
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (error: Throwable) {
+            Log.w("FakeSim2Update", "install apk failed: $error")
+            toast("无法打开安装界面：${error.message ?: error}")
+        }
     }
 
     private fun toggleBridge() {
@@ -700,6 +795,15 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(subPage) {
             if (subPage != null) subListState.scrollToItem(0)
+        }
+        LaunchedEffect(dialog) {
+            if (dialog == null) {
+                val next = pendingUpdate
+                if (next != null) {
+                    pendingUpdate = null
+                    dialog = next
+                }
+            }
         }
         BackHandler(enabled = subPage != null) { settingsSubPage = null }
 
@@ -1765,7 +1869,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GitHub 仓库 / Release",
+                                text = "GitHub仓库",
                                 style = MiuixTheme.textStyles.headline2,
                                 color = MiuixTheme.colorScheme.onSurface
                             )
@@ -1864,7 +1968,7 @@ class MainActivity : ComponentActivity() {
 
         item(key = "footer_about") {
             Text(
-                text = "模块作者：酷安@倾城渐无色\n仅修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据，数据仍走 WiFi",
+                text = "仅修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.48f),
                 textAlign = TextAlign.Center,
@@ -1983,25 +2087,28 @@ class MainActivity : ComponentActivity() {
     ) {
         val isDark = isDarkTheme()
         val onSurface = MiuixTheme.colorScheme.onSurface
-        val shape = RoundedCornerShape(18.dp)
-        val background = accent ?: if (isDark) Color(0xFF2E2E30) else Color(0xFFE0E0E3)
-        Box(
-            modifier = modifier
-                .height(heightDp.dp)
-                .clip(shape)
-                .then(
-                    if (accent == null) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = onSurface.copy(alpha = if (isDark) 0.14f else 0.10f),
-                            shape = shape
-                        )
-                    } else {
-                        Modifier
-                    }
+        val shape = remember { GlassShape(24.dp, smoothing = 0f) }
+        val base = modifier.height(heightDp.dp)
+        val surface = if (accent == null) {
+            base
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = false
                 )
-                .background(background.copy(alpha = if (enabled) 1f else 0.5f))
-                .clickable(enabled = enabled) { onClick() },
+                .clip(shape)
+                .clickable(enabled = enabled) { onClick() }
+        } else {
+            base
+                .clip(shape)
+                .background(accent.copy(alpha = if (enabled) 1f else 0.5f))
+                .clickable(enabled = enabled) { onClick() }
+        }
+        Box(
+            modifier = surface,
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -2398,8 +2505,6 @@ class MainActivity : ComponentActivity() {
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(CircleShape)
-                    .background(onSurface.copy(alpha = 0.06f))
                     .clickable {
                         warnCardVisible = false
                         sp.edit().putString(KEY_WARN_CARD_HIDDEN_VERSION, versionName).apply()
@@ -2407,7 +2512,7 @@ class MainActivity : ComponentActivity() {
                     },
                 contentAlignment = Alignment.Center
             ) {
-                CloseGlyph(color = onSurface.copy(alpha = 0.58f), modifier = Modifier.size(16.dp))
+                CloseGlyph(color = onSurface.copy(alpha = 0.58f), modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -2562,37 +2667,73 @@ class MainActivity : ComponentActivity() {
             }
             is DialogState.Update -> GlassDialog(
                 title = "发现新版本 ${current.version}",
-                summary = "当前版本：$versionName\n最新版本：${current.version}\n\n是否前往 GitHub Release 下载更新？",
                 show = true,
                 backdrop = backdrop,
-                onDismissRequest = { dialog = null }
+                onDismissRequest = { if (!updateDownloading) dialog = null }
             ) {
+                val accent = chipAccent()
+                val onSurface = MiuixTheme.colorScheme.onSurface
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    val target = if (!current.apkUrl.isNullOrEmpty()) current.apkUrl else current.pageUrl
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = "当前版本：$versionName\n最新版本：${current.version}\n\n" +
+                                if (current.apkUrl.isNullOrEmpty()) {
+                                    "未获取到安装包下载地址，是否前往 Release 页面手动下载？"
+                                } else {
+                                    "是否下载并安装更新？"
+                                },
+                            style = MiuixTheme.textStyles.body2,
+                            color = onSurface.copy(alpha = 0.72f)
+                        )
+                    }
+                    if (updateDownloading) {
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(onSurface.copy(alpha = 0.12f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(updateProgress.coerceIn(0.02f, 1f))
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(accent)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "正在下载安装包… ${(updateProgress * 100).toInt().coerceIn(0, 100)}%",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = onSurface.copy(alpha = 0.55f)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = {
-                            dialog = null
-                            openUrl(target)
-                        },
+                        onClick = { startUpdateDownload(current) },
+                        enabled = !updateDownloading,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColorsPrimary()
                     ) {
-                        Text("去下载")
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Button(
-                        onClick = {
-                            dialog = null
-                            openUrl(current.pageUrl)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Release 页面")
+                        Text(
+                            when {
+                                updateDownloading -> "正在下载…"
+                                current.apkUrl.isNullOrEmpty() -> "前往下载页面"
+                                else -> "下载并安装"
+                            }
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     TextButton(
                         text = "稍后",
-                        onClick = { dialog = null },
+                        onClick = { if (!updateDownloading) dialog = null },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

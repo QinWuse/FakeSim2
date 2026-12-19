@@ -4,7 +4,7 @@
 
 ![Android](https://img.shields.io/badge/Android-17%20%2F%20HyperOS%204-3482FF)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%2093%2B-3DDC84)
-![Version](https://img.shields.io/badge/version-0.5.2-blue)
+![Version](https://img.shields.io/badge/version-0.5.3-blue)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)
 
 ![效果预览](docs/screenshot.jpg)
@@ -49,7 +49,7 @@
 | 即时生效 | 总开关、隐藏开关、运营商、URL 等改动会同步写入应用私有配置与公共下载目录副本，无需重启 SystemUI 或手机 |
 | 设备检测 | 应用内「检测设备」「填入当前网关」「保存地址」一键探测并保存配置，显示命中的协议、地址、运营商、信号格数与 RSRP |
 | 兼容性提示 | 映射页顶部玻璃提示卡片（可点 × 隐藏，升级后重新出现），进入应用时弹窗提醒（同版本可选「不再提示」，升级后重新提示），模块描述中同样注明 |
-| 检查更新 | 「关于」页底部点击「检查更新」，读取 GitHub Release 最新版本并与当前版本比较，有新版本时可直接跳转下载 |
+| 检查更新 | 每次启动自动静默检查更新；「关于」页底部也可手动检查，发现新版本后可在应用内直接下载并调起系统安装器 |
 | HyperOS 风格界面 | 采用 Miuix KMP + miuix-glass 的 Jetpack Compose 界面（与 MiLinkBridge 同款组件与视觉规范）：渐变光晕背景、玻璃顶栏、柔光玻璃卡片、玻璃 Hero 状态卡、可拖动胶囊悬浮 Dock、二级设置页与玻璃弹窗；支持外观模式与默认 / 纯白纯黑 / 自定义图片 APP 背景 |
 
 **支持的设备类型**
@@ -141,7 +141,7 @@
 
 1. **准备环境**：解锁 Bootloader，刷入 KernelSU 或 Magisk，安装适配当前 Android 版本的 Zygisk Next 与 LSPosed。
 2. **安装 APK**：从本仓库 Releases 下载 `FakeSim2-<版本>.apk`，或按[构建](#构建)自行编译后安装。
-   - 自 0.4.3 起 `applicationId` 为 `io.github.qinwuse.fakesim2`（LSPosed 官方仓库命名空间要求）；若曾安装 0.4.2 及更早版本，请先卸载旧包再安装，原配置需重新设置。0.4.3 及以上版本可直接覆盖安装 0.5.2（包名与签名不变）。
+   - 自 0.4.3 起 `applicationId` 为 `io.github.qinwuse.fakesim2`（LSPosed 官方仓库命名空间要求）；若曾安装 0.4.2 及更早版本，请先卸载旧包再安装，原配置需重新设置。0.4.3 及以上版本可直接覆盖安装 0.5.3（包名与签名不变）。
 3. **启用模块**：打开 LSPosed 管理器 → 模块 → 启用 **「随身 WiFi 信号映射」** → 确认作用域勾选 **系统框架（system，旧版显示为 android）** 与 **系统界面（com.android.systemui）**（模块清单已声明 `xposedscope`，启用后会自动勾选推荐作用域）。
 4. **重启手机**：框架层 hook 在 `system_server` 中加载，首次启用需重启（仅重启 SystemUI 只对 SystemUI 部分生效）。
 5. **连接随身 WiFi**：手机连接随身 WiFi 的 WiFi 热点，按[连接你的随身 WiFi](#连接你的随身-wifi)完成检测。
@@ -183,7 +183,7 @@
 
 - **界面设置**：「外观模式」（跟随系统 / 浅色模式 / 深色模式）与「APP背景」（默认渐变 / 纯白纯黑 / 自定义图片）两个二级设置页。
 - **关于**：GitHub 仓库 / Release、酷安主页与兼容性提示。
-- **检查更新**：位于页面底部，显示当前版本；「检查更新」请求 GitHub Release 最新版本并提示是否已是最新，有新版本时弹出玻璃弹窗可点击「去下载」打开对应 APK 或 Release 页面。
+- **检查更新**：应用每次启动后会静默检查更新，位于「关于」页底部的「检查更新」也可手动检查并显示当前版本；发现新版本时弹出玻璃弹窗，可点击「下载并安装」在应用内下载 APK 并调起系统安装器，首次使用需允许安装未知应用。
 - **模块作者**：酷安@倾城渐无色。
 
 ### 通知
@@ -285,7 +285,7 @@
 - 不会。真实卡（槽 0）的订阅、信号、通话与数据完全走系统原生逻辑；假卡占用槽位 1，若槽位 1 实际插卡，模块自动放弃伪造（真实卡优先）。
 
 **Q：如何检查更新？**
-- 打开应用切换到「关于」页，点击「检查更新」。应用会请求 GitHub Release（优先 `api.github.com`，不可用时回退 `github.com` 跳转），发现新版本会弹窗提供下载入口；网络不通时提示检查失败，可点「GitHub 仓库 / Release」用浏览器手动查看。
+- 打开应用后会自动检查更新，也可在「关于」页点击「检查更新」。应用会请求 GitHub Release（优先 `api.github.com`，不可用时回退 `github.com` 跳转），发现新版本会弹窗提供「下载并安装」；下载完成后自动打开系统安装界面，网络不通时提示检查失败，可点「GitHub仓库」用浏览器手动查看。
 
 **Q：适配其它机型或随身 WiFi 吗？**
 - 仅中兴 U30 Pro 有实机验证。其它 HyperOS 机型需要系统字段一致，其它随身 WiFi 需能通过中兴 goform / 华为 HiLink / 通用接口读到信号；均需自行测试，遇到不工作的情况请附上「运行状态」与 `logcat -s FakeSim2` 日志反馈。

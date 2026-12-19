@@ -3,6 +3,9 @@ package com.qinwuse.fakesim2.ui
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -11,11 +14,19 @@ import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +53,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,10 +62,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,16 +78,23 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -81,9 +104,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.qinwuse.fakesim2.FakeConfig
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -95,6 +122,7 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -141,6 +169,7 @@ class MainActivity : ComponentActivity() {
         val followWifi: Boolean = true,
         val hideOfflinePref: Boolean = true,
         val autoStart: Boolean = false,
+        val carrierAuto: Boolean = true,
         val protocol: String = MifiClient.PROTO_AUTO,
         val intervalMs: Long = SignalBridgeService.DEFAULT_INTERVAL_MS,
         val wifiConnected: Boolean = false,
@@ -150,6 +179,11 @@ class MainActivity : ComponentActivity() {
     private sealed interface DialogState {
         data class Disclaimer(val withSkip: Boolean) : DialogState
         data class Update(val version: String, val apkUrl: String?, val pageUrl: String?) : DialogState
+    }
+
+    private enum class SettingsSubPage(val title: String, val subtitle: String) {
+        THEME("外观模式", "跟随系统、浅色或深色外观"),
+        BACKGROUND("APP背景", "更改APP的背景样式")
     }
 
     private sealed interface UpdateUi {
@@ -163,9 +197,18 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------ ui state
 
     private var selectedTab by mutableIntStateOf(0)
+    private var settingsSubPage by mutableStateOf<SettingsSubPage?>(null)
     private var dialog by mutableStateOf<DialogState?>(null)
     private var nowTick by mutableLongStateOf(System.currentTimeMillis())
     private var snap by mutableStateOf(Snapshot())
+    private var themeMode by mutableStateOf(THEME_SYSTEM)
+    private var bgMode by mutableStateOf(BG_DEFAULT)
+    private var bgImageVersion by mutableIntStateOf(0)
+
+    private val bgImageLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) saveBackgroundImage(uri)
+        }
 
     private var urlText by mutableStateOf("")
     private var showCustom by mutableStateOf(false)
@@ -190,17 +233,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sp = SignalBridgeService.prefs(this)
-        outFile = File(getExternalFilesDir(null), "fake_sim2.json")
+        outFile = File(filesDir, "fake_sim2.json")
+        migrateLegacyConfigIfNeeded()
         versionName = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
         } catch (t: Throwable) {
             "0.0.0"
         }
         urlText = sp.getString(SignalBridgeService.KEY_URL, "") ?: ""
+        themeMode = sp.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+        bgMode = sp.getString(KEY_BG_MODE, BG_DEFAULT) ?: BG_DEFAULT
+        if (bgMode == BG_IMAGE && !backgroundImageFile().exists()) bgMode = BG_DEFAULT
         warnCardVisible = sp.getString(KEY_WARN_CARD_HIDDEN_VERSION, "") != versionName
         snap = readSnapshot()
         setContent {
-            MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.System) }) {
+            val controller = remember(themeMode) { ThemeController(themeModeFor(themeMode)) }
+            MiuixTheme(controller = controller) {
                 SystemBarsEffect(isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f)
                 DashboardScreen()
             }
@@ -228,6 +276,79 @@ class MainActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------ logic
+
+    private fun themeModeFor(value: String): ColorSchemeMode = when (value) {
+        THEME_LIGHT -> ColorSchemeMode.Light
+        THEME_DARK -> ColorSchemeMode.Dark
+        else -> ColorSchemeMode.System
+    }
+
+    private fun themeLabel(value: String): String {
+        val index = THEME_VALUES.indexOf(value)
+        return if (index >= 0) THEME_NAMES[index] else THEME_NAMES[0]
+    }
+
+    private fun bgModeLabel(value: String): String = when (value) {
+        BG_SOLID -> "纯白 / 纯黑"
+        BG_IMAGE -> "自定义图片"
+        else -> "默认"
+    }
+
+    private fun backgroundImageFile(): File = File(filesDir, BG_IMAGE_FILE)
+
+    private fun loadBackgroundImage(): ImageBitmap? {
+        val file = backgroundImageFile()
+        if (!file.exists()) return null
+        return try {
+            BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun saveBackgroundImage(uri: Uri) {
+        try {
+            val source = ImageDecoder.createSource(contentResolver, uri)
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width.coerceAtLeast(1)
+                val h = info.size.height.coerceAtLeast(1)
+                val scale = minOf(1f, 2400f / maxOf(w, h))
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1)
+                )
+            }
+            backgroundImageFile().outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            bitmap.recycle()
+            sp.edit().putString(KEY_BG_MODE, BG_IMAGE).apply()
+            bgImageVersion++
+            bgMode = BG_IMAGE
+            toast("已设置自定义背景图片")
+        } catch (_: Throwable) {
+            toast("设置背景图片失败，请换一张图片重试")
+        }
+    }
+
+    private fun migrateLegacyConfigIfNeeded() {
+        if (outFile.isFile) return
+        try {
+            val legacy = File(getExternalFilesDir(null), "fake_sim2.json")
+            if (legacy.isFile) {
+                val cfg = FakeConfig.loadFrom(legacy)
+                FakeConfig.writeTo(outFile, cfg)
+                SignalBridgeService.writePublicCopy(this, cfg)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun writeConfig(cfg: FakeConfig) {
+        FakeConfig.writeTo(outFile, cfg)
+        SignalBridgeService.writePublicCopy(this, cfg)
+    }
 
     private fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -277,6 +398,7 @@ class MainActivity : ComponentActivity() {
             followWifi = sp.getBoolean(SignalBridgeService.KEY_FOLLOW_WIFI, true),
             hideOfflinePref = sp.getBoolean(SignalBridgeService.KEY_HIDE_OFFLINE, cfg.hideWhenOffline),
             autoStart = sp.getBoolean(SignalBridgeService.KEY_AUTO_START, false),
+            carrierAuto = sp.getBoolean(SignalBridgeService.KEY_CARRIER_AUTO, true),
             protocol = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO) ?: MifiClient.PROTO_AUTO,
             intervalMs = sp.getLong(SignalBridgeService.KEY_INTERVAL, SignalBridgeService.DEFAULT_INTERVAL_MS),
             wifiConnected = NetUtil.isWifiConnected(this),
@@ -300,7 +422,7 @@ class MainActivity : ComponentActivity() {
         try {
             val cfg = FakeConfig.loadFrom(outFile)
             cfg.enabled = checked
-            FakeConfig.writeTo(outFile, cfg)
+            writeConfig(cfg)
             refreshNow()
         } catch (t: Throwable) {
             toast("写入失败: " + t.message)
@@ -319,8 +441,7 @@ class MainActivity : ComponentActivity() {
         try {
             val cfg = FakeConfig.loadFrom(outFile)
             cfg.hideWhenOffline = hide
-            FakeConfig.writeTo(outFile, cfg)
-            SignalBridgeService.writePublicCopy(this, cfg)
+            writeConfig(cfg)
             refreshNow()
         } catch (t: Throwable) {
             toast("写入失败: " + t.message)
@@ -348,15 +469,23 @@ class MainActivity : ComponentActivity() {
             if (showCustom) prefillCustom()
             return
         }
+        sp.edit().putBoolean(SignalBridgeService.KEY_CARRIER_AUTO, false).apply()
         try {
             val cfg = FakeConfig.loadFrom(outFile)
             cfg.applyCarrier(key)
-            FakeConfig.writeTo(outFile, cfg)
+            writeConfig(cfg)
             refreshNow()
             toast("卡2 已切换为 " + cfg.carrierName)
         } catch (t: Throwable) {
             toast("写入失败: " + t.message)
         }
+    }
+
+    private fun selectCarrierAuto() {
+        sp.edit().putBoolean(SignalBridgeService.KEY_CARRIER_AUTO, true).apply()
+        showCustom = false
+        refreshNow()
+        toast("运营商已设为跟随随身 WiFi")
     }
 
     private fun prefillCustom() {
@@ -379,10 +508,11 @@ class MainActivity : ComponentActivity() {
         val shortName = customShort.trim()
         val mcc = parseInt(customMcc, 460)
         val mnc = parseInt(customMnc, 0)
+        sp.edit().putBoolean(SignalBridgeService.KEY_CARRIER_AUTO, false).apply()
         try {
             val cfg = FakeConfig.loadFrom(outFile)
             cfg.applyCustom(name, shortName, mcc, mnc)
-            FakeConfig.writeTo(outFile, cfg)
+            writeConfig(cfg)
             refreshNow()
             toast("卡2 已切换为 " + cfg.carrierName + " (" + cfg.mcc + String.format("%02d", cfg.mnc) + ")")
         } catch (t: Throwable) {
@@ -401,6 +531,7 @@ class MainActivity : ComponentActivity() {
     private fun startDetect() {
         if (detecting) return
         val target = urlText.trim()
+        sp.edit().putString(SignalBridgeService.KEY_URL, target).apply()
         val proto = sp.getString(SignalBridgeService.KEY_PROTOCOL, MifiClient.PROTO_AUTO) ?: MifiClient.PROTO_AUTO
         val gw = NetUtil.gatewayIp(this)
         detecting = true
@@ -452,7 +583,11 @@ class MainActivity : ComponentActivity() {
                     updateUi = UpdateUi.Found("发现新版本 $shown（当前 $versionName）")
                     dialog = DialogState.Update(shown, r.apkUrl, r.pageUrl)
                 } else {
-                    updateUi = UpdateUi.Latest("已是最新版本（当前 $versionName，GitHub 最新 $shown）")
+                    val same = shown == versionName
+                    updateUi = UpdateUi.Latest(
+                        if (same) "已是最新版本（$versionName）"
+                        else "当前版本 $versionName 高于 GitHub 最新 $shown"
+                    )
                     toast("已是最新版本")
                 }
             }
@@ -477,7 +612,7 @@ class MainActivity : ComponentActivity() {
         try {
             val cfg = FakeConfig.loadFrom(outFile)
             cfg.enabled = snap.enabled
-            FakeConfig.writeTo(outFile, cfg)
+            writeConfig(cfg)
         } catch (_: Throwable) {
         }
         val i = Intent(this, SignalBridgeService::class.java)
@@ -507,8 +642,14 @@ class MainActivity : ComponentActivity() {
             toast("当前未获取到网关，请确认已连接 WiFi")
         } else {
             urlText = gw
-            toast("已填入当前网关 $gw")
+            sp.edit().putString(SignalBridgeService.KEY_URL, gw).apply()
+            toast("已填入并保存当前网关 $gw")
         }
+    }
+
+    private fun saveUrl() {
+        sp.edit().putString(SignalBridgeService.KEY_URL, urlText.trim()).apply()
+        toast(if (urlText.isBlank()) "已保存为空，将自动探测设备" else "已保存设备地址")
     }
 
     private fun friendlyAge(millis: Long): String {
@@ -545,15 +686,22 @@ class MainActivity : ComponentActivity() {
         val bgBackdrop = rememberLayerBackdrop()
         val pageBackdrop = rememberLayerBackdrop()
         val listState = rememberLazyListState()
+        val subListState = rememberLazyListState()
         var topBarHeightPx by remember { mutableIntStateOf(0) }
         val density = LocalDensity.current
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
+        val subPage = settingsSubPage
 
         LaunchedEffect(selectedTab) {
+            settingsSubPage = null
             listState.scrollToItem(0)
         }
+        LaunchedEffect(subPage) {
+            if (subPage != null) subListState.scrollToItem(0)
+        }
+        BackHandler(enabled = subPage != null) { settingsSubPage = null }
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -568,52 +716,87 @@ class MainActivity : ComponentActivity() {
                 ) {
                     PageBackground(bgBackdrop)
                     val topPad = with(density) { topBarHeightPx.toDp() }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = if (isLandscape) 98.dp else 18.dp,
-                            end = 18.dp,
-                            top = if (topBarHeightPx > 0) topPad + 8.dp else 104.dp,
-                            bottom = if (isLandscape) navBottom + 24.dp else navBottom + 104.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item(key = "hero") { HeroCard(bgBackdrop) }
-                        when (selectedTab) {
-                            0 -> mappingTab(pageBackdrop)
-                            1 -> statusTab(pageBackdrop)
-                            else -> aboutTab(pageBackdrop)
+                    if (subPage == null) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = if (isLandscape) 98.dp else 18.dp,
+                                end = 18.dp,
+                                top = if (topBarHeightPx > 0) topPad + 8.dp else 104.dp,
+                                bottom = if (isLandscape) navBottom + 24.dp else navBottom + 104.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "hero") { HeroCard(bgBackdrop) }
+                            when (selectedTab) {
+                                0 -> mappingTab(pageBackdrop)
+                                1 -> statusTab(pageBackdrop)
+                                else -> aboutTab(pageBackdrop)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = subListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 18.dp,
+                                end = 18.dp,
+                                top = if (topBarHeightPx > 0) topPad + 8.dp else 104.dp,
+                                bottom = navBottom + 40.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "sub_options") { SettingsSubPageContent(subPage, pageBackdrop) }
                         }
                     }
                 }
-                GlassTopAppBar(
-                    title = "随身 WiFi 信号映射",
-                    subtitle = "FakeSim2 · v$versionName",
-                    expandable = false,
-                    progressiveBlur = true,
-                    backdrop = pageBackdrop,
-                    isContentScrolled = listState.canScrollBackward,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .onSizeChanged { topBarHeightPx = it.height }
-                )
-                FloatingDock(
-                    backdrop = pageBackdrop,
-                    selectedIndex = selectedTab,
-                    vertical = isLandscape,
-                    onSelect = { selectedTab = it },
-                    modifier = if (isLandscape) {
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
-                            .padding(start = 10.dp)
-                    } else {
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = navBottom + 10.dp)
-                    }
-                )
+                if (subPage == null) {
+                    GlassTopAppBar(
+                        title = "随身 WiFi 信号映射",
+                        subtitle = "FakeSim2 · v$versionName",
+                        expandable = false,
+                        progressiveBlur = true,
+                        backdrop = pageBackdrop,
+                        isContentScrolled = listState.canScrollBackward,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { topBarHeightPx = it.height }
+                    )
+                    FloatingDock(
+                        backdrop = pageBackdrop,
+                        selectedIndex = selectedTab,
+                        vertical = isLandscape,
+                        onSelect = { selectedTab = it },
+                        modifier = if (isLandscape) {
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+                                .padding(start = 10.dp)
+                        } else {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = navBottom + 10.dp)
+                        }
+                    )
+                } else {
+                    GlassTopAppBar(
+                        title = subPage.title,
+                        subtitle = subPage.subtitle,
+                        expandable = false,
+                        progressiveBlur = true,
+                        backdrop = pageBackdrop,
+                        isContentScrolled = subListState.canScrollBackward,
+                        navigationIcon = {
+                            GlassIconButton(onClick = { settingsSubPage = null }) {
+                                ChevronLeftGlyph(color = MiuixTheme.colorScheme.onSurface)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { topBarHeightPx = it.height }
+                    )
+                }
                 AppDialogHost(pageBackdrop)
             }
         }
@@ -625,12 +808,39 @@ class MainActivity : ComponentActivity() {
     private fun PageBackground(backdrop: LayerBackdrop) {
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         val background = MiuixTheme.colorScheme.background
+        val image = remember(bgMode, bgImageVersion) {
+            if (bgMode == BG_IMAGE) loadBackgroundImage() else null
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
                 .drawBehind {
                     drawRect(background)
+                    if (bgMode == BG_IMAGE && image != null) {
+                        val iw = image.width.toFloat()
+                        val ih = image.height.toFloat()
+                        val scale = maxOf(size.width / iw, size.height / ih)
+                        val srcW = (size.width / scale).coerceAtMost(iw).coerceAtLeast(1f)
+                        val srcH = (size.height / scale).coerceAtMost(ih).coerceAtLeast(1f)
+                        drawImage(
+                            image = image,
+                            srcOffset = IntOffset(
+                                ((iw - srcW) / 2f).toInt().coerceAtLeast(0),
+                                ((ih - srcH) / 2f).toInt().coerceAtLeast(0)
+                            ),
+                            srcSize = IntSize(srcW.toInt(), srcH.toInt()),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
+                            filterQuality = FilterQuality.Medium
+                        )
+                        drawRect(if (isDark) Color(0x4D000000) else Color(0x40FFFFFF))
+                        return@drawBehind
+                    }
+                    if (bgMode == BG_SOLID) {
+                        drawRect(if (isDark) Color(0xFF000000) else Color(0xFFFFFFFF))
+                        return@drawBehind
+                    }
                     if (isDark) {
                         drawRect(
                             Brush.verticalGradient(
@@ -705,19 +915,183 @@ class MainActivity : ComponentActivity() {
     ) {
         val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
         val onSurface = MiuixTheme.colorScheme.onSurface
-        val shape = remember { GlassShape(32.dp) }
-        val selectedFill = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.055f)
+        val density = LocalDensity.current
+        val shape = remember {
+            // 胶囊形 + 普通圆角：与 clip/描边几何完全一致，避免连续圆角在四角产生折线感
+            GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50), smoothing = 0f)
+        }
+        val scope = rememberCoroutineScope()
+        val indicatorStart = remember { Animatable(0f) }
+        val indicatorEnd = remember { Animatable(0f) }
+        var indicatorReady by remember { mutableStateOf(false) }
+        val itemBounds = remember { arrayOfNulls<Rect>(DOCK_TABS.size) }
+        var boundsTick by remember { mutableIntStateOf(0) }
+        var dragging by remember { mutableStateOf(false) }
+        var hoverIndex by remember { mutableIntStateOf(selectedIndex) }
+        val currentSelected by rememberUpdatedState(selectedIndex)
+        val dragStart = remember { mutableFloatStateOf(0f) }
+        val dragEnd = remember { mutableFloatStateOf(0f) }
+        val indicatorSpring = remember {
+            spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 900f)
+        }
+        val indicatorFill = Brush.verticalGradient(
+            if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = if (dragging) 0.20f else 0.14f),
+                    Color.White.copy(alpha = if (dragging) 0.14f else 0.09f)
+                )
+            } else {
+                listOf(
+                    Color.Black.copy(alpha = if (dragging) 0.085f else 0.055f),
+                    Color.Black.copy(alpha = if (dragging) 0.06f else 0.035f)
+                )
+            }
+        )
 
-        val items: @Composable () -> Unit = {
+        fun axisStart(rect: Rect): Float = if (vertical) rect.top else rect.left
+        fun axisEnd(rect: Rect): Float = if (vertical) rect.bottom else rect.right
+        fun axisCenter(rect: Rect): Float = (axisStart(rect) + axisEnd(rect)) / 2f
+
+        val baseRect = itemBounds.firstOrNull { it != null }
+        val indicatorThickness = if (baseRect == null) {
+            44.dp
+        } else with(density) {
+            (if (vertical) baseRect.width else baseRect.height).toDp()
+        }
+        val indicatorShape = remember(indicatorThickness) {
+            GlassShape(indicatorThickness / 2, smoothing = 0f)
+        }
+
+        LaunchedEffect(selectedIndex, boundsTick, vertical) {
+            val target = itemBounds.getOrNull(selectedIndex) ?: return@LaunchedEffect
+            if (!indicatorReady) {
+                indicatorStart.snapTo(axisStart(target))
+                indicatorEnd.snapTo(axisEnd(target))
+                indicatorReady = true
+            } else {
+                coroutineScope {
+                    launch { indicatorStart.animateTo(axisStart(target), indicatorSpring) }
+                    launch { indicatorEnd.animateTo(axisEnd(target), indicatorSpring) }
+                }
+            }
+        }
+
+        val containerModifier = modifier
+            .glassPanel(
+                backdrop = backdrop,
+                shape = shape,
+                style = GlassDefaults.style(isDark),
+                material = GlassMaterials.puredThinGlass(isDark),
+                stroke = GlassEdgeStrokes.forTheme(isDark),
+                shading = false
+            )
+            .clip(shape)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .pointerInput(vertical) {
+                detectDragGestures(
+                    onDragStart = {
+                        if (indicatorReady) {
+                            dragging = true
+                            hoverIndex = currentSelected
+                            dragStart.floatValue = indicatorStart.value
+                            dragEnd.floatValue = indicatorEnd.value
+                        }
+                    },
+                    onDragCancel = {
+                        if (dragging) {
+                            dragging = false
+                            val target = itemBounds.getOrNull(hoverIndex)
+                            scope.launch {
+                                indicatorStart.snapTo(dragStart.floatValue)
+                                indicatorEnd.snapTo(dragEnd.floatValue)
+                                if (hoverIndex != currentSelected) onSelect(hoverIndex)
+                                else if (target != null) {
+                                    coroutineScope {
+                                        launch { indicatorStart.animateTo(axisStart(target), indicatorSpring) }
+                                        launch { indicatorEnd.animateTo(axisEnd(target), indicatorSpring) }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        if (dragging) {
+                            val target = hoverIndex
+                            dragging = false
+                            scope.launch {
+                                indicatorStart.snapTo(dragStart.floatValue)
+                                indicatorEnd.snapTo(dragEnd.floatValue)
+                                val bounds = itemBounds.getOrNull(target)
+                                if (target != currentSelected) {
+                                    onSelect(target)
+                                } else if (bounds != null) {
+                                    coroutineScope {
+                                        launch { indicatorStart.animateTo(axisStart(bounds), indicatorSpring) }
+                                        launch { indicatorEnd.animateTo(axisEnd(bounds), indicatorSpring) }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        if (!dragging) return@detectDragGestures
+                        change.consume()
+                        val first = itemBounds.firstOrNull { it != null } ?: return@detectDragGestures
+                        val last = itemBounds.lastOrNull { it != null } ?: return@detectDragGestures
+                        val span = dragEnd.floatValue - dragStart.floatValue
+                        val delta = if (vertical) dragAmount.y else dragAmount.x
+                        val minStart = axisStart(first)
+                        val maxStart = (axisEnd(last) - span).coerceAtLeast(minStart)
+                        val nextStart = (dragStart.floatValue + delta).coerceIn(minStart, maxStart)
+                        dragStart.floatValue = nextStart
+                        dragEnd.floatValue = nextStart + span
+                        val center = nextStart + span / 2f
+                        var best = 0
+                        var bestDist = Float.MAX_VALUE
+                        itemBounds.forEachIndexed { index, rect ->
+                            if (rect != null) {
+                                val dist = kotlin.math.abs(center - axisCenter(rect))
+                                if (dist < bestDist) {
+                                    bestDist = dist
+                                    best = index
+                                }
+                            }
+                        }
+                        hoverIndex = best
+                    }
+                )
+            }
+
+        val dockItems: @Composable () -> Unit = {
+            val activeIndex = if (dragging) hoverIndex else selectedIndex
             DOCK_TABS.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
+                val selected = index == activeIndex
                 val tint = if (selected) onSurface else onSurface.copy(alpha = 0.55f)
                 Column(
                     modifier = Modifier
-                        .size(width = 96.dp, height = 56.dp)
+                        .then(
+                            if (vertical) Modifier.height(56.dp).width(96.dp)
+                            else Modifier.width(96.dp)
+                        )
+                        .onGloballyPositioned { coords ->
+                            val rect = coords.boundsInParent()
+                            if (itemBounds[index] != rect) {
+                                itemBounds[index] = rect
+                                boundsTick++
+                            }
+                        }
                         .clip(RoundedCornerShape(24.dp))
-                        .then(if (selected) Modifier.background(selectedFill) else Modifier)
-                        .clickable { onSelect(index) }
+                        .pointerInput(index, selectedIndex) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                // 手指一按下就立即切换，不等抬起
+                                onSelect(index)
+                                // 等待手势结束；不消费事件，让外层仍可检测拖动
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.pressed })
+                            }
+                        }
                         .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -734,23 +1108,35 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Box(
-            modifier = modifier
-                .glassPanel(
-                    backdrop = backdrop,
-                    shape = shape,
-                    style = GlassDefaults.style(isDark),
-                    material = GlassMaterials.puredThinGlass(isDark),
-                    stroke = GlassEdgeStrokes.forTheme(isDark),
-                    shading = true
+        Box(modifier = containerModifier) {
+            if (indicatorReady && baseRect != null) {
+                val rawStart = if (dragging) dragStart.floatValue else indicatorStart.value
+                val rawEnd = if (dragging) dragEnd.floatValue else indicatorEnd.value
+                val lengthDp = with(density) { (rawEnd - rawStart).coerceAtLeast(1f).toDp() }
+                val thicknessDp = with(density) {
+                    (if (vertical) baseRect.width else baseRect.height).toDp()
+                }
+                val xDp = with(density) { (if (vertical) 0f else rawStart).toDp() }
+                val yDp = with(density) { (if (vertical) rawStart else 0f).toDp() }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = xDp, y = yDp)
+                        .then(
+                            if (vertical) {
+                                Modifier.width(thicknessDp).height(lengthDp)
+                            } else {
+                                Modifier.width(lengthDp).height(thicknessDp)
+                            }
+                        )
+                        .clip(indicatorShape)
+                        .background(indicatorFill)
                 )
-                .clip(shape)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        ) {
+            }
             if (vertical) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { items() }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { dockItems() }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) { items() }
+                Row(verticalAlignment = Alignment.CenterVertically) { dockItems() }
             }
         }
     }
@@ -863,7 +1249,7 @@ class MainActivity : ComponentActivity() {
         val isDark = isDarkTheme()
         val onSurface = MiuixTheme.colorScheme.onSurface
         val secondary = onSurface.copy(alpha = 0.68f)
-        val shape = remember { GlassShape(28.dp) }
+        val shape = GlassShape(28.dp, smoothing = 0f)
         val s = snap
         // 读取 nowTick，保证「x 秒前」随秒刷新
         val now = nowTick
@@ -904,7 +1290,15 @@ class MainActivity : ComponentActivity() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .panelSurface(shape)
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = false
+                )
+                .clip(shape)
                 .clickable { selectedTab = 1 }
                 .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
@@ -1009,15 +1403,47 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CarrierChip("中国移动", FakeConfig.CARRIER_CMCC, Modifier.weight(1f))
-                            CarrierChip("中国联通", FakeConfig.CARRIER_CUCC, Modifier.weight(1f))
-                            CarrierChip("中国电信", FakeConfig.CARRIER_CTCC, Modifier.weight(1f))
-                            CarrierChip("中国广电", FakeConfig.CARRIER_CBN, Modifier.weight(1f))
+                            OptionChip(
+                                text = "跟随设备",
+                                selected = snap.carrierAuto,
+                                modifier = Modifier.weight(1f),
+                                onClick = { selectCarrierAuto() }
+                            )
+                            CarrierChip(
+                                "中国移动",
+                                FakeConfig.CARRIER_CMCC,
+                                selected = !snap.carrierAuto && snap.carrierKey == FakeConfig.CARRIER_CMCC,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CarrierChip(
+                                "中国联通",
+                                FakeConfig.CARRIER_CUCC,
+                                selected = !snap.carrierAuto && snap.carrierKey == FakeConfig.CARRIER_CUCC,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CarrierChip(
+                                "中国电信",
+                                FakeConfig.CARRIER_CTCC,
+                                selected = !snap.carrierAuto && snap.carrierKey == FakeConfig.CARRIER_CTCC,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CarrierChip(
+                                "中国广电",
+                                FakeConfig.CARRIER_CBN,
+                                selected = !snap.carrierAuto && snap.carrierKey == FakeConfig.CARRIER_CBN,
+                                modifier = Modifier.weight(1f)
+                            )
                             OptionChip(
                                 text = "自定义",
-                                selected = showCustom || snap.carrierKey == FakeConfig.CARRIER_CUSTOM,
+                                selected = showCustom || (!snap.carrierAuto && snap.carrierKey == FakeConfig.CARRIER_CUSTOM),
                                 modifier = Modifier.weight(1f),
                                 onClick = { selectCarrier(FakeConfig.CARRIER_CUSTOM) }
                             )
@@ -1082,14 +1508,14 @@ class MainActivity : ComponentActivity() {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     SettingSwitchRow(
                         title = "跟随 WiFi / 设备状态",
-                        summary = "未连 WiFi 或随身 WiFi 不可达时，卡2 立即显示无服务",
+                        summary = "开启后未连 WiFi 或设备不可达时卡2断连；关闭后保持上次状态",
                         checked = snap.followWifi,
                         onCheckedChange = { setFollowWifi(it) }
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                     SettingSwitchRow(
                         title = "断连时隐藏卡2（像未插卡）",
-                        summary = "断开 WiFi 或随身 WiFi 不可达时直接去掉第二组信号，不显示无服务",
+                        summary = "卡2进入无服务时直接隐藏第二组信号，不显示无服务",
                         checked = snap.hideOfflinePref,
                         onCheckedChange = { setHideWhenOffline(it) }
                     )
@@ -1154,6 +1580,8 @@ class MainActivity : ComponentActivity() {
                                 onClick = { startDetect() },
                                 enabled = !detecting
                             )
+                            Spacer(Modifier.width(8.dp))
+                            PillAction(text = "保存地址", onClick = { saveUrl() })
                         }
                         if (detectText.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
@@ -1303,41 +1731,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun LazyListScope.aboutTab(backdrop: LayerBackdrop) {
-        item(key = "title_about") { SectionHeader("关于与更新") }
+        item(key = "title_ui") { SectionHeader("界面设置") }
+        item(key = "card_ui") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    SettingsNavRow(
+                        title = "外观模式",
+                        summary = null,
+                        value = themeLabel(themeMode),
+                        onClick = { settingsSubPage = SettingsSubPage.THEME }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    SettingsNavRow(
+                        title = "APP背景",
+                        summary = null,
+                        value = bgModeLabel(bgMode),
+                        onClick = { settingsSubPage = SettingsSubPage.BACKGROUND }
+                    )
+                }
+            }
+        }
+
+        item(key = "title_about") { SectionHeader("关于") }
         item(key = "card_about") {
             GlassCardBox(backdrop) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                    val checking = updateUi is UpdateUi.Checking
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !checking) { checkUpdate() }
-                            .padding(horizontal = 18.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "当前版本 v$versionName",
-                                style = MiuixTheme.textStyles.headline2,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "从 GitHub Release 检查最新版本",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        SelectorChip(if (checking) "检查中…" else "检查更新")
-                    }
-                    when (val u = updateUi) {
-                        is UpdateUi.Found -> UpdateMessage(u.text, chipAccent())
-                        is UpdateUi.Latest -> UpdateMessage(u.text, StatusLevel.OK.color())
-                        is UpdateUi.Error -> UpdateMessage(u.text, StatusLevel.WARN.color())
-                        else -> Unit
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1354,6 +1772,30 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "github.com/" + UpdateChecker.REPO,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip("打开")
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openUrl(COOLAPK_PROFILE_URL) }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "酷安主页",
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "酷安@倾城渐无色",
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                             )
@@ -1388,9 +1830,41 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        item(key = "title_update") { SectionHeader("检查更新") }
+        item(key = "card_update") {
+            GlassCardBox(backdrop) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    val checking = updateUi is UpdateUi.Checking
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !checking) { checkUpdate() }
+                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "当前版本 v$versionName",
+                            style = MiuixTheme.textStyles.headline2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        SelectorChip(if (checking) "检查中…" else "检查更新")
+                    }
+                    when (val u = updateUi) {
+                        is UpdateUi.Found -> UpdateMessage(u.text, chipAccent())
+                        is UpdateUi.Latest -> UpdateMessage(u.text, StatusLevel.OK.color())
+                        is UpdateUi.Error -> UpdateMessage(u.text, StatusLevel.WARN.color())
+                        else -> Unit
+                    }
+                }
+            }
+        }
+
         item(key = "footer_about") {
             Text(
-                text = "仅修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据，数据仍走 WiFi。\n仅在中兴 U30 Pro 上实测，其它机型与设备请自测。",
+                text = "模块作者：酷安@倾城渐无色\n仅修改系统显示与 API 返回值，不提供真实通话、短信或蜂窝数据，数据仍走 WiFi",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.48f),
                 textAlign = TextAlign.Center,
@@ -1476,27 +1950,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 功能卡片底色：浅色模式纯白，深色模式深灰；配合细描边与柔和投影。 */
-    @Composable
-    private fun Modifier.panelSurface(shape: Shape): Modifier {
-        val dark = isDarkTheme()
-        val bg = if (dark) Color(0xFF1B1B1D) else Color.White
-        val stroke = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
-        var m = this
-        if (!dark) m = m.shadow(8.dp, shape, clip = false)
-        return m
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, stroke, shape)
-    }
-
+    /** 柔光玻璃卡片：每张卡片都是一块采样页面背景的玻璃材质 */
     @Composable
     private fun GlassCardBox(backdrop: LayerBackdrop, content: @Composable ColumnScope.() -> Unit) {
-        val shape = remember { RoundedCornerShape(24.dp) }
+        val isDark = isDarkTheme()
+        val shape = remember { GlassShape(24.dp, smoothing = 0f) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .panelSurface(shape),
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(isDark),
+                    material = GlassMaterials.puredThinGlass(isDark),
+                    stroke = GlassEdgeStrokes.forTheme(isDark),
+                    shading = false
+                )
+                .clip(shape),
             content = content
         )
     }
@@ -1614,6 +2084,145 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private data class SubOption(
+        val title: String,
+        val summary: String?,
+        val selected: Boolean,
+        val onClick: () -> Unit
+    )
+
+    @Composable
+    private fun SettingsNavRow(
+        title: String,
+        summary: String?,
+        value: String?,
+        onClick: () -> Unit,
+        enabled: Boolean = true
+    ) {
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.45f)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 18.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.headline2,
+                    color = onSurface
+                )
+                if (!summary.isNullOrEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = summary,
+                        style = MiuixTheme.textStyles.body2,
+                        color = onSurface.copy(alpha = 0.62f)
+                    )
+                }
+            }
+            if (!value.isNullOrEmpty()) {
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = value,
+                    style = MiuixTheme.textStyles.body2,
+                    color = onSurface.copy(alpha = 0.62f),
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            ChevronRightGlyph(color = onSurface.copy(alpha = 0.36f))
+        }
+    }
+
+    @Composable
+    private fun SettingsSubPageContent(subPage: SettingsSubPage, backdrop: LayerBackdrop) {
+        val onSurface = MiuixTheme.colorScheme.onSurface
+        val accent = chipAccent()
+        val options: List<SubOption> = when (subPage) {
+            SettingsSubPage.THEME -> THEME_VALUES.mapIndexed { index, value ->
+                SubOption(
+                    title = THEME_NAMES[index],
+                    summary = if (index == 0) "跟随系统深浅色设置" else null,
+                    selected = themeMode == value,
+                    onClick = {
+                        themeMode = value
+                        sp.edit().putString(KEY_THEME, value).apply()
+                        toast("外观模式：${THEME_NAMES[index]}")
+                    }
+                )
+            }
+            SettingsSubPage.BACKGROUND -> listOf(
+                SubOption(
+                    title = "默认",
+                    summary = "使用默认渐变光晕背景",
+                    selected = bgMode == BG_DEFAULT,
+                    onClick = {
+                        bgMode = BG_DEFAULT
+                        sp.edit().putString(KEY_BG_MODE, BG_DEFAULT).apply()
+                        toast("已切换背景：默认")
+                    }
+                ),
+                SubOption(
+                    title = "纯白 / 纯黑",
+                    summary = "浅色模式为纯白，深色模式为纯黑",
+                    selected = bgMode == BG_SOLID,
+                    onClick = {
+                        bgMode = BG_SOLID
+                        sp.edit().putString(KEY_BG_MODE, BG_SOLID).apply()
+                        toast("已切换背景：纯白 / 纯黑")
+                    }
+                ),
+                SubOption(
+                    title = "自定义图片",
+                    summary = if (bgMode == BG_IMAGE) "当前使用自定义图片，点击可更换" else "从相册选择一张图片作为APP背景",
+                    selected = bgMode == BG_IMAGE,
+                    onClick = { bgImageLauncher.launch("image/*") }
+                )
+            )
+        }
+        GlassCardBox(backdrop) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                options.forEachIndexed { index, option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = option.onClick)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = option.title,
+                                style = MiuixTheme.textStyles.headline2,
+                                color = onSurface
+                            )
+                            if (!option.summary.isNullOrEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = option.summary,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = onSurface.copy(alpha = 0.62f)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        if (option.selected) {
+                            CheckGlyph(color = accent)
+                        } else {
+                            Spacer(Modifier.size(20.dp))
+                        }
+                    }
+                    if (index != options.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp))
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun StatusInfoRow(label: String, value: String) {
         Row(
@@ -1675,10 +2284,15 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun CarrierChip(text: String, key: String, modifier: Modifier = Modifier) {
+    private fun CarrierChip(
+        text: String,
+        key: String,
+        selected: Boolean,
+        modifier: Modifier = Modifier
+    ) {
         OptionChip(
             text = text,
-            selected = snap.carrierKey == key,
+            selected = selected,
             modifier = modifier,
             onClick = { selectCarrier(key) }
         )
@@ -1740,15 +2354,19 @@ class MainActivity : ComponentActivity() {
         val dark = isDarkTheme()
         val orange = if (dark) Color(0xFFFFC44D) else Color(0xFFFF9F0A)
         val onSurface = MiuixTheme.colorScheme.onSurface
-        val shape = remember { RoundedCornerShape(24.dp) }
-        val bg = if (dark) Color(0xFF1B1B1D).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.58f)
-        val stroke = orange.copy(alpha = if (dark) 0.42f else 0.36f)
+        val shape = remember { GlassShape(24.dp, smoothing = 0f) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .glassPanel(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = GlassDefaults.style(dark),
+                    material = GlassMaterials.puredThinGlass(dark),
+                    stroke = GlassEdgeStrokes.forTheme(dark),
+                    shading = false
+                )
                 .clip(shape)
-                .background(bg)
-                .border(1.dp, stroke, shape)
                 .clickable { dialog = DialogState.Disclaimer(false) }
                 .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1858,6 +2476,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun ChevronLeftGlyph(color: Color) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.64f, size.height * 0.2f)
+                lineTo(size.width * 0.32f, size.height * 0.5f)
+                lineTo(size.width * 0.64f, size.height * 0.8f)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+
+    @Composable
+    private fun CheckGlyph(color: Color) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.16f, size.height * 0.52f)
+                lineTo(size.width * 0.42f, size.height * 0.76f)
+                lineTo(size.width * 0.84f, size.height * 0.26f)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+
     // ------------------------------------------------------------- dialogs
 
     @Composable
@@ -1953,6 +2603,18 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_DISCLAIMER_SKIP_VERSION = "disclaimer_skip_version"
         private const val KEY_WARN_CARD_HIDDEN_VERSION = "warn_card_hidden_version"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_BG_MODE = "bg_mode"
+        private const val BG_DEFAULT = "default"
+        private const val BG_SOLID = "solid"
+        private const val BG_IMAGE = "image"
+        private const val BG_IMAGE_FILE = "bg_custom.jpg"
+        private const val COOLAPK_PROFILE_URL = "https://www.coolapk.com/u/3005970"
+        private const val THEME_SYSTEM = "system"
+        private const val THEME_LIGHT = "light"
+        private const val THEME_DARK = "dark"
+        private val THEME_VALUES = arrayOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
+        private val THEME_NAMES = arrayOf("跟随系统", "浅色模式", "深色模式")
         private val DOCK_TABS = listOf("映射", "状态", "关于")
     }
 }

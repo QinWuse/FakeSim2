@@ -28,8 +28,8 @@ android {
         // Miuix 玻璃组件（miuix-blur）要求 minSdk 33
         minSdk = 33
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "0.5.1"
     }
 
     compileOptions {

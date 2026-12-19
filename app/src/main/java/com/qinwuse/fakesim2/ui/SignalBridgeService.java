@@ -49,6 +49,8 @@ public class SignalBridgeService extends Service {
     public static final String KEY_AUTO_START = "auto_start";
     /** 断连时彻底隐藏卡2（像未插卡），而不是显示无服务 */
     public static final String KEY_HIDE_OFFLINE = "hide_offline";
+    /** 跟随随身 WiFi 返回的运营商自动切换；关闭后使用用户手动指定的运营商 */
+    public static final String KEY_CARRIER_AUTO = "carrier_auto";
     public static final long DEFAULT_INTERVAL_MS = 2000L;
 
     /** 给界面显示最近一次轮询结果（同进程） */
@@ -99,7 +101,8 @@ public class SignalBridgeService extends Service {
             ch.setDescription("保持随身 WiFi 信号与卡2显示同步");
             nm.createNotificationChannel(ch);
         }
-        outFile = new File(getExternalFilesDir(null), "fake_sim2.json");
+        // 使用 App 私有目录作为主配置，避免外部存储目录异常时整条写入链路失败
+        outFile = new File(getFilesDir(), "fake_sim2.json");
         running = true;
     }
 
@@ -108,8 +111,12 @@ public class SignalBridgeService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_URL)) {
             urlOverride = intent.getStringExtra(EXTRA_URL);
         }
-        startForeground(NOTIFICATION_ID, buildNotification("正在连接随身 WiFi…"),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, buildNotification("正在连接随身 WiFi…"),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification("正在连接随身 WiFi…"));
+        }
         handler.removeCallbacks(pollTask);
         handler.post(pollTask);
         return START_STICKY;
@@ -131,6 +138,7 @@ public class SignalBridgeService extends Service {
         FakeConfig cfg = FakeConfig.loadFrom(outFile);
         SharedPreferences sp = prefs(this);
         boolean followWifi = sp.getBoolean(KEY_FOLLOW_WIFI, true);
+        boolean carrierAuto = sp.getBoolean(KEY_CARRIER_AUTO, true);
         // 界面开关：断连时隐藏卡2（默认开）
         cfg.hideWhenOffline = sp.getBoolean(KEY_HIDE_OFFLINE, cfg.hideWhenOffline);
 
@@ -156,31 +164,41 @@ public class SignalBridgeService extends Service {
             MifiClient.Sample s = MifiClient.poll(target, protocol, gw);
             lastRaw = s.raw;
             if (!s.ok) {
-                cfg.online = false;
-                cfg.signalLevel = 0;
-                lastOk = false;
-                lastDevice = "";
-                lastStatus = cfg.hideWhenOffline
-                        ? "随身 WiFi 不可达 → 卡2 已隐藏（像未插卡）（" + s.raw + "）"
-                        : "随身 WiFi 不可达 → 卡2 显示无服务（" + s.raw + "）";
-                text = cfg.carrierName + (cfg.hideWhenOffline ? " · 已隐藏（设备不可达）" : " · 无服务（设备不可达）");
+                if (followWifi) {
+                    cfg.online = false;
+                    cfg.signalLevel = 0;
+                    lastOk = false;
+                    lastDevice = "";
+                    lastStatus = cfg.hideWhenOffline
+                            ? "随身 WiFi 不可达 → 卡2 已隐藏（像未插卡）（" + s.raw + "）"
+                            : "随身 WiFi 不可达 → 卡2 显示无服务（" + s.raw + "）";
+                    text = cfg.carrierName + (cfg.hideWhenOffline ? " · 已隐藏（设备不可达）" : " · 无服务（设备不可达）");
+                } else {
+                    // 关闭“跟随 WiFi / 设备状态”后，设备不可达时保持上一次的在线状态、信号与运营商
+                    lastOk = cfg.online;
+                    lastDevice = "";
+                    lastStatus = "未跟随设备状态，保持上次状态（" + s.raw + "）";
+                    text = cfg.carrierName + (cfg.online ? " · 保持 " + cfg.signalLevel + "/4 格" : " · 无服务");
+                }
             } else {
                 cfg.online = true;
                 cfg.signalLevel = s.level;
                 String dev = MifiClient.labelOf(s.protocol) + " @ " + (s.host == null ? "" : s.host);
                 lastDevice = dev;
                 boolean carrierChanged = false;
-                if (s.carrierKey != null) {
-                    // 四大运营商预设：设备换卡时自动切换
-                    if (!s.carrierKey.equals(cfg.carrierKey)) {
-                        carrierChanged = cfg.applyCarrier(s.carrierKey);
+                if (carrierAuto) {
+                    if (s.carrierKey != null) {
+                        // 四大运营商预设：设备换卡时自动切换
+                        if (!s.carrierKey.equals(cfg.carrierKey)) {
+                            carrierChanged = cfg.applyCarrier(s.carrierKey);
+                        }
+                    } else if (!FakeConfig.CARRIER_CUSTOM.equals(cfg.carrierKey)
+                            && s.providerName != null && !s.providerName.isEmpty()
+                            && !s.providerName.equals(cfg.carrierName)) {
+                        // 境外卡/虚拟运营商：按接口返回的名称自动建自定义运营商
+                        cfg.applyCustom(s.providerName, null, s.mcc, s.mnc);
+                        carrierChanged = true;
                     }
-                } else if (!FakeConfig.CARRIER_CUSTOM.equals(cfg.carrierKey)
-                        && s.providerName != null && !s.providerName.isEmpty()
-                        && !s.providerName.equals(cfg.carrierName)) {
-                    // 境外卡/虚拟运营商：按接口返回的名称自动建自定义运营商
-                    cfg.applyCustom(s.providerName, null, s.mcc, s.mnc);
-                    carrierChanged = true;
                 }
                 if (s.iccid != null) cfg.iccId = s.iccid;
                 if (s.imsi != null) cfg.imsi = s.imsi;
@@ -199,10 +217,11 @@ public class SignalBridgeService extends Service {
 
         try {
             FakeConfig.writeTo(outFile, cfg);
-            writePublicCopy(this, cfg);
         } catch (Throwable t) {
-            Log.w(TAG, "write config failed", t);
+            Log.w(TAG, "write private config failed", t);
         }
+        // 私有目录与公共副本分开写入：任意一边失败都不影响另一边更新
+        writePublicCopy(this, cfg);
         updateNotification(text);
     }
 

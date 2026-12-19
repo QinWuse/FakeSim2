@@ -199,7 +199,7 @@ public final class TelephonyCallbackHooks {
                     Thread.sleep(PUMP_INTERVAL_MS);
                     if (REGS.isEmpty()) continue;
                     FakeConfig cfg = FakeConfig.get();
-                    if (!cfg.enabled) continue;
+                    if (!cfg.injected()) continue;
                     String sig = cfg.signalLevel + "|" + cfg.carrierName + "|" + cfg.mcc + "|" + cfg.mnc
                             + "|" + cfg.enabled + "|" + cfg.online + "|" + cfg.hideWhenOffline;
                     if (sig.equals(sLastSig)) continue;

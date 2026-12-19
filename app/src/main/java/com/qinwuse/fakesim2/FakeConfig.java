@@ -6,19 +6,17 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
  * 共享配置：模块自己的 App 进程写，被 hook 的 system_server / SystemUI 进程读。
  *
- * 读取优先级（第一个存在且可读的文件生效）：
- *   1. /data/local/tmp/fake_sim2.json                —— adb push 调试用
- *   2. /sdcard/Download/fake_sim2.json               —— 手动放置
- *   3. /storage/emulated/0/Download/fake_sim2.json   —— 同上
- *   4. /storage/emulated/0/Android/data/<pkg>/files/fake_sim2.json —— 桥接服务自动写入
+ * 写入策略：App 私有目录 files/fake_sim2.json 为主配置，同时通过 MediaStore 写一份到
+ * 公共 Download/fake_sim2.json，供无法读取 App 私有目录的 SystemUI 进程使用。
  *
- * 改了包名后，记得同步改 READ_PATHS 里的包名路径。
+ * 读取时从下列候选中选最近修改且可读的文件；兼容旧版本残留路径与 MediaStore 自动改名的副本。
  */
 public final class FakeConfig {
 
@@ -280,10 +278,25 @@ public final class FakeConfig {
 
     public static void writeTo(File f, FakeConfig c) throws Exception {
         File parent = f.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
-        try (FileOutputStream fos = new FileOutputStream(f)) {
-            fos.write(c.toJson().toString(2).getBytes(StandardCharsets.UTF_8));
+        if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.exists()) {
+            throw new IOException("无法创建配置目录: " + parent);
+        }
+        byte[] data = c.toJson().toString(2).getBytes(StandardCharsets.UTF_8);
+        // 先写临时文件再替换，避免 SystemUI 正好在写入中途读到截断的 JSON
+        File tmp = parent != null
+                ? new File(parent, f.getName() + ".tmp")
+                : new File(f.getAbsolutePath() + ".tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            fos.write(data);
             fos.flush();
+        }
+        if (!tmp.renameTo(f)) {
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(data);
+                fos.flush();
+            } finally {
+                tmp.delete();
+            }
         }
     }
 }

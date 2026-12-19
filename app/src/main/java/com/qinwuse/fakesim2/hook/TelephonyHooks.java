@@ -68,7 +68,7 @@ public final class TelephonyHooks {
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
                         FakeConfig cfg = FakeConfig.get();
-                        if (!cfg.enabled) return;
+                        if (!cfg.injected()) return;
                         Object arg = param.args[0];
                         if (!(arg instanceof Integer) || (Integer) arg != cfg.fakeSlotIndex) return;
                         Object v = provider.get(cfg);
@@ -92,7 +92,7 @@ public final class TelephonyHooks {
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
                         FakeConfig cfg = FakeConfig.get();
-                        if (!cfg.enabled) return;
+                        if (!cfg.injected()) return;
                         Object arg = param.args[0];
                         if (!(arg instanceof Integer)) return;
                         int a = (Integer) arg;
@@ -118,7 +118,7 @@ public final class TelephonyHooks {
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
                         FakeConfig cfg = FakeConfig.get();
-                        if (!cfg.enabled) return;
+                        if (!cfg.injected()) return;
                         Object subId = ReflectUtil.getField(param.thisObject, "mSubId");
                         if (!(subId instanceof Integer) || (Integer) subId != cfg.fakeSubId) return;
                         Object v = provider.get(cfg);
@@ -142,7 +142,7 @@ public final class TelephonyHooks {
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
                         FakeConfig cfg = FakeConfig.get();
-                        if (!cfg.enabled) return;
+                        if (!cfg.injected()) return;
                         Object r = param.getResult();
                         if (r instanceof Integer && (Integer) r < 2) param.setResult(2);
                     } catch (Throwable ignored) {

@@ -730,9 +730,9 @@ class MainActivity : ComponentActivity() {
                         ) {
                             item(key = "hero") { HeroCard(bgBackdrop) }
                             when (selectedTab) {
-                                0 -> mappingTab(pageBackdrop)
-                                1 -> statusTab(pageBackdrop)
-                                else -> aboutTab(pageBackdrop)
+                                0 -> mappingTab(bgBackdrop)
+                                1 -> statusTab(bgBackdrop)
+                                else -> aboutTab(bgBackdrop)
                             }
                         }
                     } else {
@@ -747,7 +747,7 @@ class MainActivity : ComponentActivity() {
                             ),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            item(key = "sub_options") { SettingsSubPageContent(subPage, pageBackdrop) }
+                            item(key = "sub_options") { SettingsSubPageContent(subPage, bgBackdrop) }
                         }
                     }
                 }
